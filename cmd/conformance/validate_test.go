@@ -182,6 +182,37 @@ func TestSQLValueDatesAndJSON(t *testing.T) {
 	}
 }
 
+// A bytes value is written in hexadecimal and becomes each engine's binary
+// literal. Empty is a value, not NULL.
+func TestSQLValueBytes(t *testing.T) {
+	tests := []struct {
+		engine string
+		value  any
+		want   string
+	}{
+		{"postgresql", "7a6fc3ab", `'\x7a6fc3ab'::bytea`},
+		{"mysql", "7a6fc3ab", "X'7a6fc3ab'"},
+		{"sqlite", "00ff", "X'00ff'"},
+		{"duckdb", "7a6fc3ab", `'\x7A\x6F\xC3\xAB'::BLOB`},
+		{"postgresql", "", `'\x'::bytea`},
+		{"mysql", "", "X''"},
+		{"sqlite", "", "X''"},
+		{"duckdb", "", "''::BLOB"},
+		{"duckdb", nil, "NULL"},
+	}
+	for _, tt := range tests {
+		got, err := sqlValue(tt.engine, "bytes", tt.value)
+		if err != nil || got != tt.want {
+			t.Errorf("sqlValue(%s, bytes, %v) = %s, %v; want %s", tt.engine, tt.value, got, err, tt.want)
+		}
+	}
+	for _, bad := range []any{"7a6", "zz", "7A6F", 1234, []any{1}} {
+		if got, err := sqlValue("postgresql", "bytes", bad); err == nil {
+			t.Errorf("sqlValue(postgresql, bytes, %v) = %s, want an error", bad, got)
+		}
+	}
+}
+
 // MySQL compares strings without regard to case by default; the fixtures must
 // not.
 func TestMySQLStringsAreCaseSensitive(t *testing.T) {
