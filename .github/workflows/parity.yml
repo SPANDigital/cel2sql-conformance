@@ -1,0 +1,46 @@
+name: Parity
+
+# Regenerates PARITY.md from each implementation's gaps.yaml. An
+# implementation changes its gaps in its own repository, so this runs on a
+# schedule rather than on a push here.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["cases/**", "environments.yaml", "ports.yaml", "cmd/conformance/**"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: parity
+  cancel-in-progress: false
+
+jobs:
+  regenerate:
+    name: Regenerate PARITY.md
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Regenerate
+        run: go run ./cmd/conformance parity
+
+      - name: Commit if it changed
+        run: |
+          if git diff --quiet -- PARITY.md; then
+            echo "PARITY.md is unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PARITY.md
+          git commit -m "Regenerate PARITY.md"
+          git push

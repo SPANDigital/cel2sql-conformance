@@ -3,6 +3,8 @@
 //	conformance validate   check every data file; exit 1 on any problem
 //	conformance fmt        rewrite the case files in canonical style
 //	conformance ddl        regenerate fixtures/ddl/<dialect>.sql
+//	conformance parity     regenerate PARITY.md from each implementation's
+//	                       gaps.yaml on GitHub
 //	conformance selfcheck <engine>   print a SQL script that runs every case
 //	                                 with `rows` on that engine
 //	conformance expected <engine>    print what that script must output
@@ -51,6 +53,10 @@ func main() {
 		if err := writeDDL(root, true); err != nil {
 			fatal(err)
 		}
+	case "parity":
+		if err := writeParity(root, ""); err != nil {
+			fatal(err)
+		}
 	case "selfcheck", "expected":
 		if len(os.Args) != 3 {
 			usage()
@@ -66,7 +72,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: conformance validate|fmt|ddl|selfcheck <engine>|expected <engine>")
+	fmt.Fprintln(os.Stderr, "usage: conformance validate|fmt|ddl|parity|selfcheck <engine>|expected <engine>")
 	os.Exit(2)
 }
 
