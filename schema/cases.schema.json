@@ -11,7 +11,17 @@
       "enum": ["postgresql", "mysql", "sqlite", "duckdb", "bigquery", "spark", "opensearch"]
     },
     "capability": {
-      "enum": ["regex", "format", "strings-ext", "native-arrays", "json", "object-types", "sql-date-types", "type-check"]
+      "enum": [
+        "regex",
+        "matches-function",
+        "format",
+        "strings-ext",
+        "native-arrays",
+        "json",
+        "object-types",
+        "sql-date-types",
+        "type-check"
+      ]
     },
     "errorKind": {
       "enum": [
@@ -110,8 +120,14 @@
               "additionalProperties": { "type": "string", "minLength": 1 }
             }
           }
+        },
+        "unexecuted": {
+          "description": "Why the case has no rows although its environment has a dataset. A case has rows or unexecuted, never both.",
+          "type": "string",
+          "minLength": 1
         }
-      }
+      },
+      "not": { "required": ["rows", "unexecuted"] }
     }
   }
 }

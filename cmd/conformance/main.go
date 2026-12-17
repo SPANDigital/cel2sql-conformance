@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -107,18 +108,21 @@ var (
 	columnTypes = map[string]bool{
 		"string": true, "int": true, "double": true, "bool": true, "timestamp": true, "bytes": true,
 		"list<string>": true, "list<int>": true, "map<string,string>": true, "map<string,int>": true,
+		"date": true, "time": true, "datetime": true, "json": true, "jsonb": true,
 	}
 )
 
 type testCase struct {
 	ID          string            `yaml:"id"`
 	Env         string            `yaml:"env"`
+	Requires    []string          `yaml:"requires"`
 	SQL         map[string]string `yaml:"sql"`
 	Unsupported map[string]string `yaml:"unsupported"`
 	Params      *struct {
 		SQL map[string]string `yaml:"sql"`
 	} `yaml:"params"`
 	Error *struct {
+		Kind     string   `yaml:"kind"`
 		Dialects []string `yaml:"dialects"`
 	} `yaml:"error"`
 	Rows *struct {
@@ -126,14 +130,35 @@ type testCase struct {
 		IDs     []int             `yaml:"ids"`
 		Except  map[string]string `yaml:"except"`
 	} `yaml:"rows"`
+	Unexecuted string `yaml:"unexecuted"`
+}
+
+// executable reports whether the case expects SQL text, inline or
+// parameterized, on at least one engine. Only then is there anything to run.
+func (tc testCase) executable() bool {
+	for _, engine := range engines {
+		if _, ok := tc.SQL[engine]; ok {
+			return true
+		}
+		if tc.Params != nil {
+			if _, ok := tc.Params.SQL[engine]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type environment struct {
-	Dataset   string            `yaml:"dataset"`
-	Requires  []string          `yaml:"requires"`
-	Variables map[string]string `yaml:"variables"`
-	Functions []string          `yaml:"functions"`
-	Schemas   map[string]any    `yaml:"schemas"`
+	Dataset   string                   `yaml:"dataset"`
+	Requires  []string                 `yaml:"requires"`
+	Variables map[string]string        `yaml:"variables"`
+	Functions []string                 `yaml:"functions"`
+	Schemas   map[string][]schemaField `yaml:"schemas"`
+}
+
+type schemaField struct {
+	Name string `yaml:"name"`
 }
 
 type dataset struct {
@@ -220,7 +245,20 @@ func validate(root string) []string {
 			continue
 		}
 		_, types := d.columns()
-		for v := range env.Variables {
+		for v, typ := range env.Variables {
+			// A variable typed as a row of a table is backed by the whole
+			// dataset, which must carry that table's name and columns.
+			if table, ok := objectTable(typ); ok {
+				if table != env.Dataset {
+					report("environments.yaml: %s: variable %q is a row of %q, but the dataset is %q", name, v, table, env.Dataset)
+				}
+				for _, f := range env.Schemas[table] {
+					if _, ok := types[f.Name]; !ok {
+						report("environments.yaml: %s: schema field %s.%s has no column in dataset %q", name, table, f.Name, env.Dataset)
+					}
+				}
+				continue
+			}
 			if _, ok := types[v]; !ok {
 				report("environments.yaml: %s: variable %q has no column in dataset %q", name, v, env.Dataset)
 			}
@@ -272,46 +310,8 @@ func validate(root string) []string {
 			if !ok {
 				report("%s: %s: unknown env %q", rel, tc.ID, tc.Env)
 			}
-			claimed := map[string]string{}
-			claim := func(dialect, field string) {
-				if prev, ok := claimed[dialect]; ok && prev != field {
-					report("%s: %s: %s appears under both %s and %s", rel, tc.ID, dialect, prev, field)
-				}
-				claimed[dialect] = field
-			}
-			for d := range tc.SQL {
-				claim(d, "sql")
-			}
-			if tc.Params != nil {
-				for d := range tc.Params.SQL {
-					claim(d, "sql")
-				}
-			}
-			if tc.Error != nil {
-				for _, d := range tc.Error.Dialects {
-					claim(d, "error")
-				}
-			}
-			for d := range tc.Unsupported {
-				claim(d, "unsupported")
-			}
-			if tc.Rows != nil {
-				ids, ok := datasetIDs[tc.Rows.Dataset]
-				switch {
-				case !ok:
-					report("%s: %s: unknown dataset %q", rel, tc.ID, tc.Rows.Dataset)
-				case env.Dataset != tc.Rows.Dataset:
-					report("%s: %s: rows.dataset %q is not the dataset of env %q", rel, tc.ID, tc.Rows.Dataset, tc.Env)
-				default:
-					for _, id := range tc.Rows.IDs {
-						if !ids[id] {
-							report("%s: %s: rows.ids has %d, which is not in dataset %q", rel, tc.ID, id, tc.Rows.Dataset)
-						}
-					}
-				}
-				if len(tc.SQL) == 0 {
-					report("%s: %s: rows needs sql to execute", rel, tc.ID)
-				}
+			for _, p := range checkCase(tc, env, datasetIDs) {
+				report("%s: %s: %s", rel, tc.ID, p)
 			}
 		}
 		formatted, err := formatCases(data)
@@ -332,6 +332,96 @@ func validate(root string) []string {
 		if err != nil || !bytes.Equal(got, []byte(want[engine])) {
 			report("%s: out of date; run `conformance ddl`", rel)
 		}
+	}
+	return problems
+}
+
+// objectTable returns the table name of a type written as object<name>.
+func objectTable(typ string) (string, bool) {
+	inner, ok := strings.CutPrefix(strings.TrimSpace(typ), "object<")
+	if !ok {
+		return "", false
+	}
+	inner, ok = strings.CutSuffix(inner, ">")
+	return strings.TrimSpace(inner), ok
+}
+
+// checkCase returns what is wrong with one case, beyond what the JSON Schema
+// can say. env is the case's environment; datasetIDs holds the ids of every
+// dataset.
+func checkCase(tc testCase, env environment, datasetIDs map[string]map[int]bool) []string {
+	var problems []string
+	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+
+	claimed := map[string]string{}
+	claim := func(dialect, field string) {
+		if prev, ok := claimed[dialect]; ok && prev != field {
+			report("%s appears under both %s and %s", dialect, prev, field)
+		}
+		claimed[dialect] = field
+	}
+	for d := range tc.SQL {
+		claim(d, "sql")
+	}
+	if tc.Params != nil {
+		for d := range tc.Params.SQL {
+			claim(d, "sql")
+		}
+	}
+	if tc.Error != nil {
+		for _, d := range tc.Error.Dialects {
+			claim(d, "error")
+		}
+		// A port without a type checker cannot fail to compile, so it must be
+		// able to skip the case.
+		if tc.Error.Kind == "compile-error" && !slices.Contains(tc.Requires, "type-check") {
+			report("error.kind compile-error needs `requires: [type-check]`")
+		}
+	}
+	for d := range tc.Unsupported {
+		claim(d, "unsupported")
+	}
+
+	if tc.Rows != nil {
+		ids, ok := datasetIDs[tc.Rows.Dataset]
+		switch {
+		case !ok:
+			report("unknown dataset %q", tc.Rows.Dataset)
+		case env.Dataset != tc.Rows.Dataset:
+			report("rows.dataset %q is not the dataset of env %q", tc.Rows.Dataset, tc.Env)
+		default:
+			for _, id := range tc.Rows.IDs {
+				if !ids[id] {
+					report("rows.ids has %d, which is not in dataset %q", id, tc.Rows.Dataset)
+				}
+			}
+		}
+		executed := 0
+		for _, engine := range engines {
+			_, listed := tc.SQL[engine]
+			_, excepted := tc.Rows.Except[engine]
+			switch {
+			case excepted && !listed:
+				report("rows.except names %s, which has no sql to execute", engine)
+			case listed && !excepted:
+				executed++
+			}
+		}
+		if executed == 0 {
+			report("rows needs sql on at least one engine that rows.except does not exclude")
+		}
+	}
+
+	// The rule the suite exists for: text that could be run must be run.
+	switch {
+	case tc.Rows != nil && tc.Unexecuted != "":
+		report("has both rows and unexecuted; a case is executed or it is not")
+	case tc.Unexecuted != "" && env.Dataset == "":
+		report("unexecuted is for an environment with a dataset; env %q has none", tc.Env)
+	case tc.Unexecuted != "" && !tc.executable():
+		report("unexecuted is not needed: the case expects no SQL on any engine")
+	case tc.Rows == nil && tc.Unexecuted == "" && env.Dataset != "" && tc.executable():
+		report("env %q has dataset %q, so the case needs rows, or unexecuted with the reason it cannot be run", tc.Env, env.Dataset)
 	}
 	return problems
 }
