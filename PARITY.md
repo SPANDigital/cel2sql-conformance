@@ -17,12 +17,12 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.2.0 | 738 | 21 | 0 | 0 | 97% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.2.0 | 617 | 31 | 0 | 111 | 81% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.2.0 | 547 | 66 | 35 | 111 | 72% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.2.0 | 547 | 37 | 64 | 111 | 72% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.2.0 | 779 | 21 | 0 | 0 | 97% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.2.0 | 654 | 31 | 0 | 115 | 82% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.2.0 | 584 | 66 | 35 | 115 | 73% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.2.0 | 584 | 37 | 64 | 115 | 73% |
 
-The suite has 113 cases and 759 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
+The suite has 119 cases and 800 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
 ## By dialect
 
@@ -30,13 +30,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 113 | 112 | 111 | 98 | 98 |
-| mysql | 103 | 100 | 95 | 87 | 87 |
-| sqlite | 99 | 99 | 90 | 82 | 82 |
-| duckdb | 111 | 94 | 106 | 89 | 89 |
-| bigquery | 113 | 113 | 108 | 96 | 96 |
-| spark | 109 | 109 | 107 | 95 | 95 |
-| opensearch | 111 | 111 | - | - | - |
+| postgresql | 119 | 118 | 117 | 104 | 104 |
+| mysql | 109 | 106 | 101 | 93 | 93 |
+| sqlite | 105 | 105 | 96 | 88 | 88 |
+| duckdb | 117 | 100 | 112 | 95 | 95 |
+| bigquery | 119 | 119 | 114 | 102 | 102 |
+| spark | 116 | 116 | 114 | 102 | 102 |
+| opensearch | 115 | 115 | - | - | - |
 
 ## Cases that do not pass everywhere
 
