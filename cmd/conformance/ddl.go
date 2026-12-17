@@ -191,12 +191,14 @@ func sqlValue(engine, typ string, v any) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		t = t.UTC()
+		// A fraction of a second is written only when there is one, to at
+		// most the microsecond every engine keeps.
+		text := t.UTC().Format("2006-01-02 15:04:05.999999")
 		switch engine {
 		case "postgresql", "duckdb":
-			return "'" + t.Format("2006-01-02 15:04:05") + "+00'", nil
+			return "'" + text + "+00'", nil
 		default:
-			return "'" + t.Format("2006-01-02 15:04:05") + "'", nil
+			return "'" + text + "'", nil
 		}
 	case "date", "time", "datetime":
 		s, ok := v.(string)
