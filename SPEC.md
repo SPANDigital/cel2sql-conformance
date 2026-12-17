@@ -244,6 +244,23 @@ On Spark, `getSeconds` is `second(x)`, not `EXTRACT(SECOND FROM x)`: Spark's doc
 
 Without an argument the result is in UTC. With a zone name it is the local time in that zone. In the parameterized conversion the zone is a bound parameter and comes before the value it is compared with. SQLite has no time zone data, so an accessor with a zone must fail there with `unsupported-dialect-feature`.
 
+## JSON access on DuckDB
+
+Before 2.0, DuckDB parses `->` and `->>` with lower precedence than whatever stands to their left in the same expression. Tested on 1.4.5 and 1.5.6:
+
+- `age > 30 AND page->>'title' = 'test'` is read with `age > 30 AND page` as the left operand of `->>`, and fails ("Failed to cast value to numerical"). So does `x OR page->>'title' = 'test'`, and `NOT page->>'title' = 'test'`.
+- `'test' = page->>'title'` is read as `('test' = page)->>'title'`, and fails ("Malformed JSON"). Parentheses around the whole comparison do not help.
+- `page->>'title' = 'test'` on its own, or first inside a pair of parentheses, is read correctly.
+
+2.0.0 reads all of these correctly. A form right on every tested version parenthesises the access, so on DuckDB a single-step JSON access is written in parentheses when it is an operand of a comparison, except in two places where nothing can precede it:
+
+- the comparison is the whole condition and the access is its left operand: `page->>'title' = 'test'` (`basic/field_select`, `json/json_field_access`);
+- the comparison is the whole of a parenthesised group, as the operand of `NOT` is: `NOT (page->>'title' = 'test')`.
+
+Anywhere else it is parenthesised: `'test' = (page->>'title')`, `age > 30 AND (page->>'title') = 'test'`, and both sides of `(page->>'title') = 'test' OR (page->>'title') = 'about'`. An access that is a function argument begins its own expression and needs none: `json_each(doc->'labels')`. A chain of two or more steps is always parenthesised, because 2.0 misreads the chain itself (`json/json_nested_access`).
+
+Parenthesising every access would also be correct. The rule keeps the bare form where the cases before v0.4.0 expect it, because that text is not wrong. PostgreSQL, MySQL and SQLite read all of these forms correctly, and need no parentheses.
+
 ## Tested engines
 
 The suite checks itself: continuous integration runs the SQL text of every case with `rows` on each engine below, and compares the result with the ids of the same case.
@@ -259,12 +276,12 @@ An expectation must hold on every version listed. Some need a minimum version th
 
 - **PostgreSQL 14.** `getMilliseconds` is `FLOOR(EXTRACT(MILLISECONDS FROM x)) % 1000`. From 14 `EXTRACT` returns `numeric`, which has `%`; in 13 and earlier it returns `double precision`, and `%` on it is an error ("operator does not exist: double precision % integer").
 
-DuckDB has no `LENGTH` for `BLOB` on any tested version; `size()` of bytes is `octet_length` there. DuckDB is listed three times because 2.0 changed the language: the `~` operator matches the whole string before 2.0 and any part of it from 2.0, and `UNNEST(list) AS x` names a struct before 2.0 and the element from 2.0. The suite expects the forms that mean the same on both sides, `regexp_matches(...)` and `UNNEST(list) AS _t(x)`. The DuckDB drivers for Java, .NET and Python were still on 1.x when this was written.
+DuckDB has no `LENGTH` for `BLOB` on any tested version; `size()` of bytes is `octet_length` there. DuckDB is listed three times because 2.0 changed the language: the `~` operator matches the whole string before 2.0 and any part of it from 2.0, and `UNNEST(list) AS x` names a struct before 2.0 and the element from 2.0, and `->`/`->>` bind more loosely than an operator to their left before 2.0. The suite expects the forms that mean the same on both sides, `regexp_matches(...)`, `UNNEST(list) AS _t(x)` and a parenthesised JSON access (see [JSON access on DuckDB](#json-access-on-duckdb)). The DuckDB drivers for Java, .NET and Python were still on 1.x when this was written.
 
 What the fixtures assume, and a port's SQL may too:
 
 - **Time zone.** The session is UTC, and a MySQL `DATETIME` or SQLite text timestamp holds UTC.
-- **String comparison is exact.** CEL compares strings character by character. MySQL's default collation ignores case and accents, so the fixtures declare every MySQL string column `utf8mb4_0900_as_cs`. With the default collation `name = 'a'`, `LIKE` and `REGEXP` would also match `A`, and no SQL that cel2sql could reasonably emit prevents it.
+- **String comparison is exact.** CEL compares strings character by character. MySQL's default collation ignores case and accents, so the fixtures declare every MySQL string column `utf8mb4_0900_as_cs`. With the default collation `name = 'a'`, `LIKE` and `REGEXP` would also match `A`, and no SQL that cel2sql could reasonably emit prevents it. The converse holds too: a pattern with `(?i)` ignores case only if the SQL says so, so on MySQL it is `REGEXP_LIKE(x, pattern, 'i')` (`regex/case_insensitive_flag`).
 - **MySQL time zone conversion.** A timestamp accessor with a zone is written `CONVERT_TZ(x, '+00:00', zone)` on MySQL. That is right only because the column holds UTC, and it needs the time zone tables to resolve a zone name. The official container image loads them; a server without them returns NULL, so the condition selects nothing.
 
 Known differences from CEL that the suite records and does not hide:
