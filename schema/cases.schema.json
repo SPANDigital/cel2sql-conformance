@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SPANDigital/cel2sql-conformance/schema/cases.schema.json",
+  "title": "cel2sql conformance cases",
+  "description": "One file of test cases. See SPEC.md for what a runner must do with each field.",
+  "type": "array",
+  "minItems": 1,
+  "items": { "$ref": "#/$defs/case" },
+  "$defs": {
+    "dialect": {
+      "enum": ["postgresql", "mysql", "sqlite", "duckdb", "bigquery", "spark", "opensearch"]
+    },
+    "capability": {
+      "enum": ["regex", "format", "strings-ext", "native-arrays", "json", "object-types", "sql-date-types", "type-check"]
+    },
+    "errorKind": {
+      "enum": [
+        "compile-error",
+        "unsupported-expression",
+        "unsupported-dialect-feature",
+        "invalid-field-name",
+        "invalid-arguments",
+        "invalid-regex",
+        "invalid-duration",
+        "limit-exceeded"
+      ]
+    },
+    "sqlByDialect": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/dialect" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "value": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "string": { "type": "string" },
+        "int": { "type": "integer" },
+        "double": { "type": "number" },
+        "bool": { "type": "boolean" },
+        "bytes_hex": { "type": "string", "pattern": "^([0-9a-f]{2})*$" }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "cel", "env"],
+      "anyOf": [{ "required": ["sql"] }, { "required": ["params"] }, { "required": ["error"] }],
+      "properties": {
+        "id": {
+          "description": "<file name>/<case name>. Unique across the suite and never reused.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*/[A-Za-z0-9_]+$"
+        },
+        "note": { "description": "Why the case exists, when the expression does not make it obvious.", "type": "string" },
+        "cel": { "description": "The CEL expression.", "type": "string", "minLength": 1 },
+        "env": { "description": "An environment name from environments.yaml.", "type": "string" },
+        "requires": {
+          "description": "Capabilities a port needs to run the case.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/capability" }
+        },
+        "sql": {
+          "description": "Exact output of the inline conversion, per dialect.",
+          "$ref": "#/$defs/sqlByDialect"
+        },
+        "params": {
+          "description": "Expected output of the parameterized conversion.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sql", "values"],
+          "properties": {
+            "sql": { "$ref": "#/$defs/sqlByDialect" },
+            "values": { "type": "array", "items": { "$ref": "#/$defs/value" } }
+          }
+        },
+        "error": {
+          "description": "Dialects on which conversion must fail.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dialects"],
+          "properties": {
+            "kind": { "$ref": "#/$defs/errorKind" },
+            "dialects": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/dialect" } }
+          }
+        },
+        "unsupported": {
+          "description": "Dialects on which the case is not asserted, each with the reason.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/dialect" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "rows": {
+          "description": "Result of running SELECT id FROM <dataset> WHERE <sql> on a real engine.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dataset", "ids"],
+          "properties": {
+            "dataset": { "type": "string" },
+            "ids": { "type": "array", "uniqueItems": true, "items": { "type": "integer" } },
+            "except": {
+              "description": "Engines on which the result is not asserted, each with the reason.",
+              "type": "object",
+              "propertyNames": { "enum": ["postgresql", "mysql", "sqlite", "duckdb"] },
+              "additionalProperties": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet and test the tool
+        run: |
+          go vet ./...
+          go test ./...
+
+      # Fails on a schema violation, a duplicate id, an unknown environment or
+      # dataset, a case file that is not in canonical style, or fixture SQL
+      # that is out of date.
+      - name: Validate the suite
+        run: go run ./cmd/conformance validate
+
+  # The suite checked against itself: on each engine, the SQL text a case
+  # expects must select the rows the same case expects. This is what stops a
+  # wrong expectation from being copied into four implementations.
+  selfcheck:
+    name: Self-check on ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [postgresql, mysql, sqlite, duckdb]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build the script and its expected output
+        run: |
+          go build -o conformance ./cmd/conformance
+          ./conformance selfcheck ${{ matrix.engine }} > selfcheck.sql
+          ./conformance expected ${{ matrix.engine }} > expected.txt
+          cat fixtures/ddl/${{ matrix.engine }}.sql selfcheck.sql > run.sql
+          echo "$(wc -l < expected.txt) cases"
+
+      - name: Run on PostgreSQL
+        if: matrix.engine == 'postgresql'
+        run: |
+          docker run -d --name db -e POSTGRES_PASSWORD=conformance postgres:17
+          until docker exec db pg_isready -U postgres; do sleep 2; done
+          docker exec -i db psql -U postgres -At -q -v ON_ERROR_STOP=1 < run.sql | grep '=' > actual.txt
+
+      - name: Run on MySQL
+        if: matrix.engine == 'mysql'
+        run: |
+          docker run -d --name db -e MYSQL_ROOT_PASSWORD=conformance -e MYSQL_DATABASE=conformance mysql:8.4
+          until docker exec db mysql -uroot -pconformance -e 'SELECT 1' conformance >/dev/null 2>&1; do sleep 3; done
+          docker exec -i db mysql -uroot -pconformance -N --raw conformance < run.sql | grep '=' > actual.txt
+
+      - name: Run on SQLite
+        if: matrix.engine == 'sqlite'
+        run: sqlite3 -bail conformance.db < run.sql > actual.txt
+
+      - name: Run on DuckDB
+        if: matrix.engine == 'duckdb'
+        run: |
+          curl -fsSL https://install.duckdb.org | sh
+          ~/.duckdb/cli/latest/duckdb -bail -noheader -list < run.sql > actual.txt
+
+      - name: Compare
+        run: diff expected.txt actual.txt

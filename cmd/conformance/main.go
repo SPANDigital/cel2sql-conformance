@@ -1,0 +1,484 @@
+// Command conformance maintains the cel2sql conformance suite.
+//
+//	conformance validate   check every data file; exit 1 on any problem
+//	conformance fmt        rewrite the case files in canonical style
+//	conformance ddl        regenerate fixtures/ddl/<dialect>.sql
+//	conformance selfcheck <engine>   print a SQL script that runs every case
+//	                                 with `rows` on that engine
+//	conformance expected <engine>    print what that script must output
+//
+// validate also fails when fmt or ddl would change a file, so CI catches a
+// hand edit that was not followed by either command.
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"gopkg.in/yaml.v3"
+)
+
+func main() {
+	if len(os.Args) < 2 || len(os.Args) > 3 {
+		usage()
+	}
+	root, err := findRoot()
+	if err != nil {
+		fatal(err)
+	}
+	switch os.Args[1] {
+	case "validate":
+		problems := validate(root)
+		for _, p := range problems {
+			fmt.Fprintln(os.Stderr, p)
+		}
+		if len(problems) > 0 {
+			fmt.Fprintf(os.Stderr, "%d problem(s)\n", len(problems))
+			os.Exit(1)
+		}
+		fmt.Println("ok")
+	case "fmt":
+		if err := formatAll(root, true); err != nil {
+			fatal(err)
+		}
+	case "ddl":
+		if err := writeDDL(root, true); err != nil {
+			fatal(err)
+		}
+	case "selfcheck", "expected":
+		if len(os.Args) != 3 {
+			usage()
+		}
+		out, err := selfcheck(root, os.Args[2], os.Args[1] == "expected")
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Print(out)
+	default:
+		usage()
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: conformance validate|fmt|ddl|selfcheck <engine>|expected <engine>")
+	os.Exit(2)
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
+}
+
+// findRoot walks up from the working directory to the directory holding
+// environments.yaml.
+func findRoot() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "environments.yaml")); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("environments.yaml not found in this directory or any parent")
+		}
+		dir = parent
+	}
+}
+
+func caseFiles(root string) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(root, "cases", "*.yaml"))
+	sort.Strings(files)
+	return files, err
+}
+
+// --- data model -----------------------------------------------------------
+
+var (
+	dialects    = []string{"postgresql", "mysql", "sqlite", "duckdb", "bigquery", "spark", "opensearch"}
+	engines     = []string{"postgresql", "mysql", "sqlite", "duckdb"}
+	columnTypes = map[string]bool{
+		"string": true, "int": true, "double": true, "bool": true, "timestamp": true, "bytes": true,
+		"list<string>": true, "list<int>": true, "map<string,string>": true, "map<string,int>": true,
+	}
+)
+
+type testCase struct {
+	ID          string            `yaml:"id"`
+	Env         string            `yaml:"env"`
+	SQL         map[string]string `yaml:"sql"`
+	Unsupported map[string]string `yaml:"unsupported"`
+	Params      *struct {
+		SQL map[string]string `yaml:"sql"`
+	} `yaml:"params"`
+	Error *struct {
+		Dialects []string `yaml:"dialects"`
+	} `yaml:"error"`
+	Rows *struct {
+		Dataset string            `yaml:"dataset"`
+		IDs     []int             `yaml:"ids"`
+		Except  map[string]string `yaml:"except"`
+	} `yaml:"rows"`
+}
+
+type environment struct {
+	Dataset   string            `yaml:"dataset"`
+	Requires  []string          `yaml:"requires"`
+	Variables map[string]string `yaml:"variables"`
+	Schemas   map[string]any    `yaml:"schemas"`
+}
+
+type dataset struct {
+	Columns yaml.Node        `yaml:"columns"`
+	Rows    []map[string]any `yaml:"rows"`
+}
+
+// columns returns the column names in file order with their types.
+func (d dataset) columns() (names []string, types map[string]string) {
+	types = map[string]string{}
+	for i := 0; i+1 < len(d.Columns.Content); i += 2 {
+		name := d.Columns.Content[i].Value
+		names = append(names, name)
+		types[name] = d.Columns.Content[i+1].Value
+	}
+	return names, types
+}
+
+func loadYAML(path string, into any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return yaml.Unmarshal(data, into)
+}
+
+func loadDatasets(root string) (map[string]dataset, error) {
+	var ds map[string]dataset
+	err := loadYAML(filepath.Join(root, "fixtures", "datasets.yaml"), &ds)
+	return ds, err
+}
+
+// --- validate ---------------------------------------------------------------
+
+func validate(root string) []string {
+	var problems []string
+	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+
+	var envs map[string]environment
+	if err := loadYAML(filepath.Join(root, "environments.yaml"), &envs); err != nil {
+		return []string{"environments.yaml: " + err.Error()}
+	}
+	datasets, err := loadDatasets(root)
+	if err != nil {
+		return []string{"fixtures/datasets.yaml: " + err.Error()}
+	}
+
+	datasetIDs := map[string]map[int]bool{}
+	for name, d := range datasets {
+		names, types := d.columns()
+		if len(names) == 0 || names[0] != "id" || types["id"] != "int" {
+			report("fixtures/datasets.yaml: %s: the first column must be `id: int`", name)
+		}
+		for _, col := range names {
+			if !columnTypes[types[col]] {
+				report("fixtures/datasets.yaml: %s.%s: unknown column type %q", name, col, types[col])
+			}
+		}
+		datasetIDs[name] = map[int]bool{}
+		for i, row := range d.Rows {
+			id, ok := row["id"].(int)
+			if !ok {
+				report("fixtures/datasets.yaml: %s row %d: missing integer id", name, i+1)
+				continue
+			}
+			if datasetIDs[name][id] {
+				report("fixtures/datasets.yaml: %s: duplicate id %d", name, id)
+			}
+			datasetIDs[name][id] = true
+			for col := range row {
+				if _, ok := types[col]; !ok {
+					report("fixtures/datasets.yaml: %s row id %d: unknown column %q", name, id, col)
+				}
+			}
+		}
+	}
+	for name, env := range envs {
+		if env.Dataset == "" {
+			continue
+		}
+		d, ok := datasets[env.Dataset]
+		if !ok {
+			report("environments.yaml: %s: unknown dataset %q", name, env.Dataset)
+			continue
+		}
+		_, types := d.columns()
+		for v := range env.Variables {
+			if _, ok := types[v]; !ok {
+				report("environments.yaml: %s: variable %q has no column in dataset %q", name, v, env.Dataset)
+			}
+		}
+	}
+
+	compiler := jsonschema.NewCompiler()
+	schema, err := compiler.Compile(filepath.Join(root, "schema", "cases.schema.json"))
+	if err != nil {
+		return append(problems, "schema/cases.schema.json: "+err.Error())
+	}
+
+	files, err := caseFiles(root)
+	if err != nil {
+		return append(problems, err.Error())
+	}
+	seen := map[string]string{}
+	for _, path := range files {
+		rel, _ := filepath.Rel(root, path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			report("%s: %v", rel, err)
+			continue
+		}
+		var instance any
+		if err := yaml.Unmarshal(data, &instance); err != nil {
+			report("%s: %v", rel, err)
+			continue
+		}
+		if err := schema.Validate(instance); err != nil {
+			report("%s: %v", rel, err)
+			continue
+		}
+		var cases []testCase
+		if err := yaml.Unmarshal(data, &cases); err != nil {
+			report("%s: %v", rel, err)
+			continue
+		}
+		group := strings.TrimSuffix(filepath.Base(path), ".yaml")
+		for _, tc := range cases {
+			if !strings.HasPrefix(tc.ID, group+"/") {
+				report("%s: %s: id must start with %q", rel, tc.ID, group+"/")
+			}
+			if other, dup := seen[tc.ID]; dup {
+				report("%s: %s: id already used in %s", rel, tc.ID, other)
+			}
+			seen[tc.ID] = rel
+			env, ok := envs[tc.Env]
+			if !ok {
+				report("%s: %s: unknown env %q", rel, tc.ID, tc.Env)
+			}
+			claimed := map[string]string{}
+			claim := func(dialect, field string) {
+				if prev, ok := claimed[dialect]; ok && prev != field {
+					report("%s: %s: %s appears under both %s and %s", rel, tc.ID, dialect, prev, field)
+				}
+				claimed[dialect] = field
+			}
+			for d := range tc.SQL {
+				claim(d, "sql")
+			}
+			if tc.Params != nil {
+				for d := range tc.Params.SQL {
+					claim(d, "sql")
+				}
+			}
+			if tc.Error != nil {
+				for _, d := range tc.Error.Dialects {
+					claim(d, "error")
+				}
+			}
+			for d := range tc.Unsupported {
+				claim(d, "unsupported")
+			}
+			if tc.Rows != nil {
+				ids, ok := datasetIDs[tc.Rows.Dataset]
+				switch {
+				case !ok:
+					report("%s: %s: unknown dataset %q", rel, tc.ID, tc.Rows.Dataset)
+				case env.Dataset != tc.Rows.Dataset:
+					report("%s: %s: rows.dataset %q is not the dataset of env %q", rel, tc.ID, tc.Rows.Dataset, tc.Env)
+				default:
+					for _, id := range tc.Rows.IDs {
+						if !ids[id] {
+							report("%s: %s: rows.ids has %d, which is not in dataset %q", rel, tc.ID, id, tc.Rows.Dataset)
+						}
+					}
+				}
+				if len(tc.SQL) == 0 {
+					report("%s: %s: rows needs sql to execute", rel, tc.ID)
+				}
+			}
+		}
+		formatted, err := formatCases(data)
+		if err != nil {
+			report("%s: %v", rel, err)
+		} else if !bytes.Equal(formatted, data) {
+			report("%s: not in canonical style; run `conformance fmt`", rel)
+		}
+	}
+
+	want, err := generateDDL(datasets)
+	if err != nil {
+		return append(problems, err.Error())
+	}
+	for _, engine := range engines {
+		rel := filepath.Join("fixtures", "ddl", engine+".sql")
+		got, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil || !bytes.Equal(got, []byte(want[engine])) {
+			report("%s: out of date; run `conformance ddl`", rel)
+		}
+	}
+	return problems
+}
+
+// --- fmt ----------------------------------------------------------------------
+
+func formatAll(root string, write bool) error {
+	files, err := caseFiles(root)
+	if err != nil {
+		return err
+	}
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		formatted, err := formatCases(data)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if write && !bytes.Equal(formatted, data) {
+			if err := os.WriteFile(path, formatted, 0o644); err != nil {
+				return err
+			}
+			fmt.Println("formatted", path)
+		}
+	}
+	return nil
+}
+
+// formatCases re-encodes a case file so that every string is written the one
+// way that needs no escaping to read.
+func formatCases(data []byte) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	restyle(&doc, false)
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	out := strings.ReplaceAll(buf.String(), "\n- id:", "\n\n- id:")
+	return []byte(out), nil
+}
+
+// restyle sets the style of every string value under n. Keys stay plain.
+//
+// SQL and CEL are full of quotes and backslashes. A literal block scalar
+// (|-) shows them exactly as they are, so that is used whenever a value has
+// either. Values with leading or trailing white space, or a line break, are
+// double-quoted instead, because white space at the end of a block scalar
+// line is invisible and editors remove it.
+func restyle(n *yaml.Node, isKey bool) {
+	switch n.Kind {
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for _, c := range n.Content {
+			restyle(c, false)
+		}
+		if n.Kind == yaml.SequenceNode {
+			n.Style = 0
+			if len(n.Content) == 0 || allShortScalars(n.Content) {
+				n.Style = yaml.FlowStyle
+			}
+		}
+	case yaml.MappingNode:
+		n.Style = 0
+		if len(n.Content) == 2 && n.Content[1].Kind == yaml.ScalarNode && isValueKey(n.Content[0].Value) && n.Content[1].Tag != "!!str" {
+			n.Style = yaml.FlowStyle
+		}
+		for i, c := range n.Content {
+			restyle(c, i%2 == 0)
+		}
+	case yaml.ScalarNode:
+		if isKey || n.Tag != "!!str" {
+			n.Style = 0
+			return
+		}
+		v := n.Value
+		switch {
+		case v == "" || v != strings.TrimSpace(v) || strings.ContainsAny(v, "\n\r\t"):
+			n.Style = yaml.DoubleQuotedStyle
+		case strings.ContainsAny(v, `'"\`):
+			n.Style = yaml.LiteralStyle
+		case needsQuotes(v):
+			n.Style = yaml.SingleQuotedStyle
+		default:
+			n.Style = 0
+		}
+	}
+}
+
+func isValueKey(k string) bool {
+	switch k {
+	case "string", "int", "double", "bool", "bytes_hex":
+		return true
+	}
+	return false
+}
+
+func allShortScalars(nodes []*yaml.Node) bool {
+	for _, n := range nodes {
+		if n.Kind != yaml.ScalarNode || len(n.Value) > 30 || strings.ContainsAny(n.Value, `'"\`+"\n") {
+			return false
+		}
+	}
+	return true
+}
+
+// needsQuotes reports whether a plain scalar holding v would be read back as
+// something other than the string v.
+func needsQuotes(v string) bool {
+	var probe any
+	if err := yaml.Unmarshal([]byte("k: "+v), &probe); err != nil {
+		return true
+	}
+	m, ok := probe.(map[string]any)
+	if !ok {
+		return true
+	}
+	s, ok := m["k"].(string)
+	return !ok || s != v
+}
+
+// --- ddl ------------------------------------------------------------------------
+
+func writeDDL(root string, verbose bool) error {
+	datasets, err := loadDatasets(root)
+	if err != nil {
+		return err
+	}
+	ddl, err := generateDDL(datasets)
+	if err != nil {
+		return err
+	}
+	for _, engine := range engines {
+		path := filepath.Join(root, "fixtures", "ddl", engine+".sql")
+		if err := os.WriteFile(path, []byte(ddl[engine]), 0o644); err != nil {
+			return err
+		}
+		if verbose {
+			fmt.Println("wrote", path)
+		}
+	}
+	return nil
+}

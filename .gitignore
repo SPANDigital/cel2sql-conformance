@@ -1,0 +1,7 @@
+/conformance
+*.db
+*.duckdb
+selfcheck.sql
+expected.txt
+actual.txt
+run.sql
