@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -214,7 +215,15 @@ func sqlValue(engine, typ string, v any) (string, error) {
 	case "json", "jsonb":
 		return jsonLiteral(engine, v)
 	case "bytes":
-		return "", fmt.Errorf("bytes values other than null are not supported yet")
+		s, ok := v.(string)
+		if !ok {
+			return "", fmt.Errorf("want bytes as a quoted hexadecimal string, got %T", v)
+		}
+		b, err := hex.DecodeString(s)
+		if err != nil || s != strings.ToLower(s) {
+			return "", fmt.Errorf("want bytes as lower-case hexadecimal, two digits per byte, got %q", s)
+		}
+		return bytesLiteral(engine, b), nil
 	case "list<string>", "list<int>":
 		items, ok := v.([]any)
 		if !ok {
@@ -245,6 +254,27 @@ func sqlValue(engine, typ string, v any) (string, error) {
 		return jsonLiteral(engine, m)
 	}
 	return "", fmt.Errorf("unknown column type %q", typ)
+}
+
+// bytesLiteral writes b as a literal of the engine's binary type.
+//
+// PostgreSQL reads '\x7a6f' as bytea in hex form, given the type. MySQL and
+// SQLite read X'7a6f' as a binary string. DuckDB has no hex form for a whole
+// value: a string cast to BLOB keeps each ASCII character as one byte and
+// reads \xHH as one byte, so every byte is written as \xHH.
+func bytesLiteral(engine string, b []byte) string {
+	switch engine {
+	case "postgresql":
+		return `'\x` + hex.EncodeToString(b) + `'::bytea`
+	case "duckdb":
+		var s strings.Builder
+		for _, c := range b {
+			fmt.Fprintf(&s, `\x%02X`, c)
+		}
+		return "'" + s.String() + "'::BLOB"
+	default:
+		return "X'" + hex.EncodeToString(b) + "'"
+	}
 }
 
 func jsonLiteral(engine string, v any) (string, error) {

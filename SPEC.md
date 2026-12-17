@@ -238,6 +238,10 @@ The ten accessors of a CEL timestamp have these results, from the CEL language d
 | `getHours`, `getMinutes`, `getSeconds` | whole numbers; a fraction of a second is dropped |
 | `getMilliseconds` | the milliseconds within the second, 0 to 999 |
 
+Where the SQL of an accessor is more than one term, such as `EXTRACT(MONTH FROM x) - 1` or `EXTRACT(MICROSECOND FROM x) DIV 1000`, it is written in parentheses when it is an operand of `+`, `-`, `*`, `/`, `%` or unary minus: `created_at.getMonth() * 2` is `(EXTRACT(MONTH FROM created_at) - 1) * 2`. Beside a comparison it needs none, and the comparison cases have none. An accessor of one term gets no parentheses, and one whose SQL is already in parentheses, such as BigQuery's `(EXTRACT(DAYOFWEEK FROM x) - 1)`, gets no second pair. The cases ending in `_in_arithmetic` and `_negated` check this.
+
+On Spark, `getSeconds` is `second(x)`, not `EXTRACT(SECOND FROM x)`: Spark's documentation gives `EXTRACT(SECOND ...)` as "the seconds field, including fractional parts", a `DECIMAL(8, 6)`, while `second()` gives the whole second (Spark SQL built-in functions, datetime functions).
+
 Without an argument the result is in UTC. With a zone name it is the local time in that zone. In the parameterized conversion the zone is a bound parameter and comes before the value it is compared with. SQLite has no time zone data, so an accessor with a zone must fail there with `unsupported-dialect-feature`.
 
 ## Tested engines
@@ -251,7 +255,11 @@ The suite checks itself: continuous integration runs the SQL text of every case 
 | SQLite | the version on the CI image; 3.45 or later |
 | DuckDB | 1.4.5, 1.5.6, 2.0.0 |
 
-An expectation must hold on every version listed. DuckDB is listed three times because 2.0 changed the language: the `~` operator matches the whole string before 2.0 and any part of it from 2.0, and `UNNEST(list) AS x` names a struct before 2.0 and the element from 2.0. The suite expects the forms that mean the same on both sides, `regexp_matches(...)` and `UNNEST(list) AS _t(x)`. The DuckDB drivers for Java, .NET and Python were still on 1.x when this was written.
+An expectation must hold on every version listed. Some need a minimum version that the table implies but does not test:
+
+- **PostgreSQL 14.** `getMilliseconds` is `FLOOR(EXTRACT(MILLISECONDS FROM x)) % 1000`. From 14 `EXTRACT` returns `numeric`, which has `%`; in 13 and earlier it returns `double precision`, and `%` on it is an error ("operator does not exist: double precision % integer").
+
+DuckDB has no `LENGTH` for `BLOB` on any tested version; `size()` of bytes is `octet_length` there. DuckDB is listed three times because 2.0 changed the language: the `~` operator matches the whole string before 2.0 and any part of it from 2.0, and `UNNEST(list) AS x` names a struct before 2.0 and the element from 2.0. The suite expects the forms that mean the same on both sides, `regexp_matches(...)` and `UNNEST(list) AS _t(x)`. The DuckDB drivers for Java, .NET and Python were still on 1.x when this was written.
 
 What the fixtures assume, and a port's SQL may too:
 
@@ -262,10 +270,10 @@ What the fixtures assume, and a port's SQL may too:
 Known differences from CEL that the suite records and does not hide:
 
 - **SQLite `LIKE`** ignores the case of ASCII letters, so `startsWith` and `endsWith` do too. `strings/starts_with` excepts SQLite from its rows for this reason.
-- **Fractions of a second.** One row of the dataset, 23, has a fraction of a second, and the timestamp accessor cases use it. No case yet runs `int(timestamp)` on it: CEL truncates, while the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
+- **Fractions of a second.** Two rows of the dataset have a fraction of a second, and the timestamp accessor cases use them: row 23 a whole number of milliseconds, row 26 not (250.4). No case yet runs `int(timestamp)` on them: CEL truncates, while the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
 - **`string(timestamp)`** gives a different string on every engine, none of them CEL's. See `casts/cast_string_from_timestamp`.
 - **Zones written as an offset.** CEL also accepts a zone such as `+09:00`. No case uses one yet, because the SQL the implementations emit passes it through unchanged: PostgreSQL reads `AT TIME ZONE '+09:00'` with the sign reversed (10:00 UTC becomes hour 1, not 19), and DuckDB rejects it as an unknown zone. MySQL's `CONVERT_TZ` accepts it.
-- **Accessors on Spark.** The cases for `getSeconds` on a timestamp with a fraction and for `getMilliseconds` mark Spark `unsupported`: Spark's documentation says `EXTRACT(SECOND ...)` keeps the fraction and lists no millisecond field, and nothing can be run there to settle the right form.
+- **Accessors on Spark.** The cases for `getMilliseconds` mark Spark `unsupported`: Spark's documentation lists no millisecond field for `EXTRACT`, and nothing can be run there to settle the right form. `getSeconds` is `second()`, as above; before v0.3.0 two cases expected `EXTRACT(SECOND ...)` on Spark, which is wrong for any timestamp with a fraction.
 
 ## Gaps
 
