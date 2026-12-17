@@ -96,14 +96,32 @@ func generateDDL(datasets map[string]dataset) (map[string]string, error) {
 
 // quote writes s as a string literal for the engine. MySQL treats a backslash
 // inside a quoted string as an escape character, so it is doubled there.
+//
+// A line break cannot appear in the file, which holds one statement per line,
+// so a value with one is written as its lines joined by the engine's
+// character function: 'a' || chr(10) || 'b'.
 func quote(engine, s string) string {
-	if strings.ContainsAny(s, "\n\r") {
-		panic("fixture strings must not contain line breaks: one statement per line")
+	if strings.Contains(s, "\r") {
+		panic("fixture strings must not contain carriage returns")
 	}
-	if engine == "mysql" {
-		s = strings.ReplaceAll(s, `\`, `\\`)
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if engine == "mysql" {
+			line = strings.ReplaceAll(line, `\`, `\\`)
+		}
+		lines[i] = "'" + strings.ReplaceAll(line, "'", "''") + "'"
 	}
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	if len(lines) == 1 {
+		return lines[0]
+	}
+	switch engine {
+	case "mysql":
+		return "CONCAT(" + strings.Join(lines, ", CHAR(10), ") + ")"
+	case "sqlite":
+		return strings.Join(lines, " || char(10) || ")
+	default:
+		return strings.Join(lines, " || chr(10) || ")
+	}
 }
 
 func sqlValue(engine, typ string, v any) (string, error) {

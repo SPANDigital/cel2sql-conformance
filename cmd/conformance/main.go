@@ -132,6 +132,7 @@ type environment struct {
 	Dataset   string            `yaml:"dataset"`
 	Requires  []string          `yaml:"requires"`
 	Variables map[string]string `yaml:"variables"`
+	Functions []string          `yaml:"functions"`
 	Schemas   map[string]any    `yaml:"schemas"`
 }
 

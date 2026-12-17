@@ -115,6 +115,8 @@ A runner must check the kind when its port can tell kinds apart, and otherwise m
 
 When `error.kind` is absent, the runner checks only that compilation or conversion failed.
 
+A runner that meets a kind it does not know treats it as "conversion must fail": a compile failure does not satisfy it.
+
 ### `unsupported`
 
 The suite does not say what happens on these dialects. A runner must skip them and must not fail if the port happens to produce output.
@@ -129,7 +131,7 @@ For each engine the port implements that is listed under `sql`, and not under `r
 2. Run `SELECT id FROM <dataset> WHERE <sql>`, where `<sql>` is the SQL **the port generated**, not the text in the suite.
 3. Compare the returned ids with `rows.ids` as sets.
 
-If the case also has `params`, the runner should do the same with the parameterized SQL and its bound values.
+If the case also has `params`, the runner should do the same with the parameterized SQL and its bound values, on each engine listed under both `sql` and `params.sql`. A case with `rows` always has `sql`.
 
 The session time zone must be UTC. The fixture SQL sets it, so the queries must run in the same session that loaded the fixtures.
 
@@ -144,12 +146,15 @@ Each entry in `environments.yaml` has:
 | `variables` | Variable name to type. |
 | `dataset` | The table whose columns back those variables, if the environment can be executed. |
 | `requires` | Capabilities needed to build the environment. They apply to every case that uses it. |
+| `functions` | Functions the environment declares beyond CEL's own, written as `name(argument types) -> result type`. |
 | `schemas` | Table schemas to pass to the port's schema option, for environments that need one. |
 
-Types are written as `string`, `int`, `double`, `bool`, `bytes`, `timestamp`, `duration`, `null`, `dyn`, `list<T>`, `map<K,V>` and `object<name>`.
+Types are written as `string`, `int`, `double`, `bool`, `bytes`, `timestamp`, `duration`, `null`, `dyn`, `list<T>`, `map<K,V>` and `object<name>`. The `sql-datetime` environment also uses `sql.date`, `sql.time` and `sql.datetime`, described below.
 
 - A port **with** a CEL type checker declares each variable with the corresponding CEL type. `null` is the CEL null type; a port that cannot declare a variable of null type declares it as `dyn`.
 - A port **without** a type checker cannot use `variables` directly. It must pass a schema built from the environment's dataset columns: a `list<T>` column is a repeated field, and a `map<K,V>` column is a JSON field.
+
+The CEL strings extension is enabled for a case that requires `strings-ext` or `format`, and not otherwise.
 
 `object<name>` is a variable whose fields are the columns of the table `name` under `schemas`. It needs the `object-types` capability.
 
@@ -211,6 +216,8 @@ The suite is released with tags `vMAJOR.MINOR.PATCH`.
 - **Minor**: new cases, new groups, new optional fields. A runner written for an earlier minor version keeps working, but may need new entries in `gaps.yaml`.
 - **Major**: a change a runner must be updated for.
 
-A port records the version it has copied in `conformance/VERSION`.
+A port records what it has copied in `conformance/VERSION`: a release tag, or a full commit hash when it tracks an unreleased commit.
+
+A runner ignores fields it does not know, so that a suite one minor version newer than the runner can still be read.
 
 A case's expected output changes only when the old expectation was wrong. A change in what cel2sql should produce is a new case with a new id.
