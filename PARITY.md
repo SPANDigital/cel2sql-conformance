@@ -17,12 +17,12 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | `fea5aee` | 595 | 21 | 0 | 0 | 97% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | `fea5aee` | 495 | 31 | 0 | 90 | 80% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | `fea5aee` | 425 | 66 | 35 | 90 | 69% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `fea5aee` | 425 | 37 | 64 | 90 | 69% |
+| [Go](https://github.com/SPANDigital/cel2sql) | `fea5aee` | 738 | 21 | 0 | 0 | 97% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | `fea5aee` | 617 | 31 | 0 | 111 | 81% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | `fea5aee` | 547 | 66 | 35 | 111 | 72% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `fea5aee` | 547 | 37 | 64 | 111 | 72% |
 
-The suite has 92 cases and 616 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
+The suite has 113 cases and 759 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
 ## By dialect
 
@@ -30,13 +30,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 92 | 91 | 90 | 77 | 77 |
-| mysql | 82 | 79 | 74 | 66 | 66 |
-| sqlite | 78 | 78 | 69 | 61 | 61 |
-| duckdb | 90 | 73 | 85 | 68 | 68 |
-| bigquery | 92 | 92 | 87 | 75 | 75 |
-| spark | 92 | 92 | 90 | 78 | 78 |
-| opensearch | 90 | 90 | - | - | - |
+| postgresql | 113 | 112 | 111 | 98 | 98 |
+| mysql | 103 | 100 | 95 | 87 | 87 |
+| sqlite | 99 | 99 | 90 | 82 | 82 |
+| duckdb | 111 | 94 | 106 | 89 | 89 |
+| bigquery | 113 | 113 | 108 | 96 | 96 |
+| spark | 109 | 109 | 107 | 95 | 95 |
+| opensearch | 111 | 111 | - | - | - |
 
 ## Cases that do not pass everywhere
 
