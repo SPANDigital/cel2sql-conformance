@@ -132,6 +132,8 @@ The suite does not say what happens on these dialects. A runner must skip them a
 
 The ids are what CEL gives for the expression on each row of the table. A row on which CEL evaluation would fail, such as `string_list[0]` on an empty list, is not selected.
 
+A column that is NULL is CEL's `null`. CEL compares values of different types as unequal, so `adult != true` is true of a NULL `adult` and the row is selected, as it is by `adult IS NOT TRUE`. An operation that has no meaning for `null`, such as `!adult`, `string(adult)` or `int(adult)`, fails, and the row is not selected. SQL written for such an operation must therefore give NULL for NULL, never a value: `CASE WHEN adult THEN 'true' ELSE 'false' END` turns NULL into `'false'` and is wrong.
+
 For each engine the port implements that is listed under `sql`, and not under `rows.except`, the runner must:
 
 1. Load `fixtures/ddl/<engine>.sql`: execute each line in order, skipping blank lines and lines that begin with `--`. The file is UTF-8 and holds characters outside ASCII, so the connection must use UTF-8 (`utf8mb4` on MySQL).
@@ -221,6 +223,23 @@ A capability is something a case needs that not every port has. A runner holds t
 
 Skipping for a missing capability is not a failure and is not a gap: it is reported as a skip, with the capability named.
 
+## Timestamp accessors
+
+The ten accessors of a CEL timestamp have these results, from the CEL language definition (cel-spec, `doc/langdef.md`). Where SQL counts differently the expected text adjusts, and the cases in `cases/timestamps.yaml` are chosen so that an unadjusted form selects different rows.
+
+| Accessor | Result |
+|---|---|
+| `getFullYear` | the year |
+| `getMonth` | 0 to 11, 0 for January |
+| `getDate` | day of the month, 1 to 31 |
+| `getDayOfMonth` | day of the month, 0 to 30 |
+| `getDayOfWeek` | 0 to 6, 0 for Sunday |
+| `getDayOfYear` | 0 to 365 |
+| `getHours`, `getMinutes`, `getSeconds` | whole numbers; a fraction of a second is dropped |
+| `getMilliseconds` | the milliseconds within the second, 0 to 999 |
+
+Without an argument the result is in UTC. With a zone name it is the local time in that zone. In the parameterized conversion the zone is a bound parameter and comes before the value it is compared with. SQLite has no time zone data, so an accessor with a zone must fail there with `unsupported-dialect-feature`.
+
 ## Tested engines
 
 The suite checks itself: continuous integration runs the SQL text of every case with `rows` on each engine below, and compares the result with the ids of the same case.
@@ -238,13 +257,15 @@ What the fixtures assume, and a port's SQL may too:
 
 - **Time zone.** The session is UTC, and a MySQL `DATETIME` or SQLite text timestamp holds UTC.
 - **String comparison is exact.** CEL compares strings character by character. MySQL's default collation ignores case and accents, so the fixtures declare every MySQL string column `utf8mb4_0900_as_cs`. With the default collation `name = 'a'`, `LIKE` and `REGEXP` would also match `A`, and no SQL that cel2sql could reasonably emit prevents it.
-- **MySQL time zone tables.** `CONVERT_TZ` with a zone name needs them. The official container image loads them; a server without them returns NULL.
+- **MySQL time zone conversion.** A timestamp accessor with a zone is written `CONVERT_TZ(x, '+00:00', zone)` on MySQL. That is right only because the column holds UTC, and it needs the time zone tables to resolve a zone name. The official container image loads them; a server without them returns NULL, so the condition selects nothing.
 
 Known differences from CEL that the suite records and does not hide:
 
 - **SQLite `LIKE`** ignores the case of ASCII letters, so `startsWith` and `endsWith` do too. `strings/starts_with` excepts SQLite from its rows for this reason.
-- **Fractions of a second.** Every timestamp in the dataset is on a whole second. `int(timestamp)` truncates in CEL; the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
+- **Fractions of a second.** One row of the dataset, 23, has a fraction of a second, and the timestamp accessor cases use it. No case yet runs `int(timestamp)` on it: CEL truncates, while the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
 - **`string(timestamp)`** gives a different string on every engine, none of them CEL's. See `casts/cast_string_from_timestamp`.
+- **Zones written as an offset.** CEL also accepts a zone such as `+09:00`. No case uses one yet, because the SQL the implementations emit passes it through unchanged: PostgreSQL reads `AT TIME ZONE '+09:00'` with the sign reversed (10:00 UTC becomes hour 1, not 19), and DuckDB rejects it as an unknown zone. MySQL's `CONVERT_TZ` accepts it.
+- **Accessors on Spark.** The cases for `getSeconds` on a timestamp with a fraction and for `getMilliseconds` mark Spark `unsupported`: Spark's documentation says `EXTRACT(SECOND ...)` keeps the fraction and lists no millisecond field, and nothing can be run there to settle the right form.
 
 ## Gaps
 

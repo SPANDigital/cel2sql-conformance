@@ -137,6 +137,24 @@ func TestObjectTable(t *testing.T) {
 	}
 }
 
+// A fraction of a second is kept, and written only when there is one.
+func TestSQLValueTimestampFraction(t *testing.T) {
+	tests := []struct{ engine, value, want string }{
+		{"postgresql", "2024-03-08T15:25:07.123Z", "'2024-03-08 15:25:07.123+00'"},
+		{"duckdb", "2024-03-08T15:25:07.123456Z", "'2024-03-08 15:25:07.123456+00'"},
+		{"mysql", "2024-03-08T15:25:07.123Z", "'2024-03-08 15:25:07.123'"},
+		{"sqlite", "2024-03-08T15:25:07.5Z", "'2024-03-08 15:25:07.5'"},
+		{"sqlite", "2024-03-08T15:25:07Z", "'2024-03-08 15:25:07'"},
+		{"mysql", "2024-03-09T00:25:07.123+09:00", "'2024-03-08 15:25:07.123'"},
+	}
+	for _, tt := range tests {
+		got, err := sqlValue(tt.engine, "timestamp", tt.value)
+		if err != nil || got != tt.want {
+			t.Errorf("sqlValue(%s, timestamp, %s) = %s, %v; want %s", tt.engine, tt.value, got, err, tt.want)
+		}
+	}
+}
+
 func TestSQLValueDatesAndJSON(t *testing.T) {
 	tests := []struct {
 		engine, typ string
