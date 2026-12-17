@@ -1,0 +1,38 @@
+# The implementations measured in PARITY.md.
+#
+# `dialects` and `capabilities` say what each implementation's runner claims.
+# They are copied from the runners, which test each claim with a probe, so
+# change them here only when the runner changes. Capabilities are defined in
+# SPEC.md.
+#
+# The gaps themselves are not here: `conformance parity` reads each
+# implementation's conformance/gaps.yaml and conformance/VERSION from the
+# `branch` of its repository.
+
+- name: Go
+  repo: SPANDigital/cel2sql
+  branch: main
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  capabilities:
+    [regex, format, strings-ext, native-arrays, json, object-types, sql-date-types, type-check, matches-function]
+
+- name: Python
+  repo: SPANDigital/pycel2sql
+  branch: main
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  # No type-check: the library parses CEL but does not type-check it.
+  capabilities: [regex, format, strings-ext, native-arrays, json, object-types, sql-date-types, matches-function]
+
+- name: Java
+  repo: SPANDigital/cel2sql4j
+  branch: main
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  # matches-function is claimed because the function form compiles; the
+  # converter still rejects it, which is a gap.
+  capabilities: [regex, format, strings-ext, native-arrays, json, object-types, type-check, matches-function]
+
+- name: .NET
+  repo: SPANDigital/Cel2Sql.NET
+  branch: main
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  capabilities: [regex, format, strings-ext, native-arrays, json, type-check]

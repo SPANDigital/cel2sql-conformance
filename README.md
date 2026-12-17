@@ -44,6 +44,8 @@ Text alone is not enough: the injection bug produced exactly the text its tests 
 
 [SPEC.md](SPEC.md) defines every field and what a runner must do.
 
+[PARITY.md](PARITY.md) shows what each implementation does with each case today. It is regenerated daily from the implementations' own gap lists.
+
 ## Layout
 
 ```
@@ -52,6 +54,8 @@ environments.yaml      the CEL variables a case can use
 fixtures/datasets.yaml the tables execution checks run against
 fixtures/ddl/          the same tables as SQL, generated per engine
 schema/                JSON Schema for the case files
+ports.yaml             the implementations measured in PARITY.md
+PARITY.md              generated: what each implementation passes
 cmd/conformance/       the tool that validates, formats and generates
 ```
 
@@ -69,6 +73,7 @@ The runner fails on any failure that is not listed, and on any listed case that 
 go run ./cmd/conformance fmt        # rewrite case files in canonical style
 go run ./cmd/conformance ddl        # regenerate fixtures/ddl/ after editing datasets.yaml
 go run ./cmd/conformance validate   # what CI runs
+go run ./cmd/conformance parity     # regenerate PARITY.md (reads GitHub)
 ```
 
 - Take the expected SQL from an implementation whose output you have **run on a real database**, not from what looks right.
