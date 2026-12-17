@@ -17,10 +17,10 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | `fea5aee` | 586 | 30 | 0 | 0 | 95% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | `fea5aee` | 486 | 40 | 0 | 90 | 79% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | `fea5aee` | 416 | 75 | 35 | 90 | 68% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `fea5aee` | 405 | 57 | 64 | 90 | 66% |
+| [Go](https://github.com/SPANDigital/cel2sql) | `fea5aee` | 595 | 21 | 0 | 0 | 97% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | `fea5aee` | 495 | 31 | 0 | 90 | 80% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | `fea5aee` | 425 | 66 | 35 | 90 | 69% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `fea5aee` | 425 | 37 | 64 | 90 | 69% |
 
 The suite has 92 cases and 616 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -30,12 +30,12 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 92 | 90 | 89 | 76 | 75 |
-| mysql | 82 | 74 | 69 | 61 | 59 |
-| sqlite | 78 | 75 | 66 | 58 | 56 |
-| duckdb | 90 | 73 | 85 | 68 | 66 |
-| bigquery | 92 | 92 | 87 | 75 | 73 |
-| spark | 92 | 92 | 90 | 78 | 76 |
+| postgresql | 92 | 91 | 90 | 77 | 77 |
+| mysql | 82 | 79 | 74 | 66 | 66 |
+| sqlite | 78 | 78 | 69 | 61 | 61 |
+| duckdb | 90 | 73 | 85 | 68 | 68 |
+| bigquery | 92 | 92 | 87 | 75 | 75 |
+| spark | 92 | 92 | 90 | 78 | 78 |
 | opensearch | 90 | 90 | - | - | - |
 
 ## Cases that do not pass everywhere
@@ -58,14 +58,6 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
 | `basic/in_list` | mysql | mysql |  |  |
-
-### casts
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `casts/cast_bool` |  |  |  | postgresql, mysql, sqlite, duckdb, bigquery, spark |
-| `casts/cast_int` | postgresql | postgresql | postgresql | postgresql, mysql, sqlite, duckdb, bigquery, spark |
-| `casts/cast_string` | mysql, sqlite | mysql, sqlite | mysql, sqlite | mysql, sqlite |
 
 ### comprehensions
 
@@ -126,19 +118,10 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 | `regex/word_class` | duckdb |  | duckdb | duckdb |
 | `regex/complex_pattern` | duckdb |  | duckdb | duckdb |
 
-### strings
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `strings/size_string` | mysql | mysql | mysql | mysql |
-| `strings/size_string_comparison` | mysql | mysql | mysql | mysql |
-
 ### timestamps
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
-| `timestamps/timestamp_getHours_withTimezone` | mysql, sqlite | mysql, sqlite | mysql, sqlite | mysql, sqlite |
-| `timestamps/timestamp_getHours_withTimezone_comparison` | mysql, sqlite | mysql, sqlite | mysql, sqlite | mysql, sqlite |
 | `timestamps/interval_month` |  | sqlite, duckdb | no sql-date-types | no sql-date-types |
 | `timestamps/date_plus_interval` |  | duckdb, bigquery | no sql-date-types | no sql-date-types |
 | `timestamps/date_getFullYear` |  |  | no sql-date-types | no sql-date-types |
@@ -148,20 +131,13 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 
 ## Gaps every implementation has
 
-Cases where all of them have a gap on the same dialect. These are the defects that were copied from one implementation to the next.
-
-- `casts/cast_int` on postgresql
-- `casts/cast_string` on mysql, sqlite
-- `strings/size_string` on mysql
-- `strings/size_string_comparison` on mysql
-- `timestamps/timestamp_getHours_withTimezone` on mysql, sqlite
-- `timestamps/timestamp_getHours_withTimezone_comparison` on mysql, sqlite
+None.
 
 ## Why each gap exists
 
 Each implementation's `gaps.yaml` gives the SQL it produced or the error the database returned:
 
-- [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 26 cases
-- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 24 cases
-- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 32 cases
-- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 28 cases
+- [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 20 cases
+- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 18 cases
+- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 26 cases
+- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 21 cases
