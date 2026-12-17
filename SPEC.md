@@ -59,9 +59,12 @@ A port need not implement every dialect. A runner skips the dialects its port do
 | `params` | no | Expected output of the **parameterized** conversion. |
 | `error` | no | Dialects on which conversion must fail. |
 | `unsupported` | no | Dialects on which the case is not asserted, each with a reason. |
-| `rows` | no | The rows the generated SQL must select on a real engine. |
+| `rows` | see below | The rows the generated SQL must select on a real engine. |
+| `unexecuted` | see below | Why the case has no `rows`. |
 
 A case has at least one of `sql`, `params` or `error`. A dialect appears in at most one of `sql`/`params.sql`, `error.dialects` and `unsupported`.
+
+A case whose environment has a dataset, and which expects SQL on at least one engine, has either `rows` or `unexecuted`, never both. So every expectation that could be run is run, or says why not.
 
 ### Reading strings
 
@@ -115,6 +118,8 @@ A runner must check the kind when its port can tell kinds apart, and otherwise m
 
 When `error.kind` is absent, the runner checks only that compilation or conversion failed.
 
+A case whose kind is `compile-error` always requires the `type-check` capability, because a port without a type checker has nothing that can reject the expression.
+
 A runner that meets a kind it does not know treats it as "conversion must fail": a compile failure does not satisfy it.
 
 ### `unsupported`
@@ -125,17 +130,29 @@ The suite does not say what happens on these dialects. A runner must skip them a
 
 `rows.dataset` names a table in `fixtures/datasets.yaml`, and `rows.ids` is the set of `id` values the condition must select.
 
+The ids are what CEL gives for the expression on each row of the table. A row on which CEL evaluation would fail, such as `string_list[0]` on an empty list, is not selected.
+
 For each engine the port implements that is listed under `sql`, and not under `rows.except`, the runner must:
 
-1. Load `fixtures/ddl/<engine>.sql` into an empty database: execute each line in order, skipping blank lines and lines that begin with `--`.
+1. Load `fixtures/ddl/<engine>.sql`: execute each line in order, skipping blank lines and lines that begin with `--`. The file is UTF-8 and holds characters outside ASCII, so the connection must use UTF-8 (`utf8mb4` on MySQL).
 2. Run `SELECT id FROM <dataset> WHERE <sql>`, where `<sql>` is the SQL **the port generated**, not the text in the suite.
 3. Compare the returned ids with `rows.ids` as sets.
+
+The fixture SQL drops and recreates each table it defines and touches nothing else. So a runner may load it into a database that holds other tables, and may load it more than once.
+
+`rows.except` lists engines on which the result is not asserted, each with the reason. It records a known difference between the expected text and CEL on that engine; the text is still checked there.
 
 If the case also has `params`, the runner should do the same with the parameterized SQL and its bound values, on each engine listed under both `sql` and `params.sql`. A case with `rows` always has `sql`.
 
 The session time zone must be UTC. The fixture SQL sets it, so the queries must run in the same session that loaded the fixtures.
 
 A runner uses the SQL the port generated so that a port whose text differs from the suite still shows whether its SQL is correct.
+
+### `unexecuted`
+
+The reason a case has no `rows` although its environment has a dataset. Most often the expression is not a condition: `size(string_list)` is an int and cannot be a `WHERE` clause. Such a case names a second case that runs the same SQL inside a comparison.
+
+A runner does nothing with `unexecuted`. The text checks of the case apply as usual.
 
 ## Environments
 
@@ -152,11 +169,27 @@ Each entry in `environments.yaml` has:
 Types are written as `string`, `int`, `double`, `bool`, `bytes`, `timestamp`, `duration`, `null`, `dyn`, `list<T>`, `map<K,V>` and `object<name>`. The `sql-datetime` environment also uses `sql.date`, `sql.time` and `sql.datetime`, described below.
 
 - A port **with** a CEL type checker declares each variable with the corresponding CEL type. `null` is the CEL null type; a port that cannot declare a variable of null type declares it as `dyn`.
-- A port **without** a type checker cannot use `variables` directly. It must pass a schema built from the environment's dataset columns: a `list<T>` column is a repeated field, and a `map<K,V>` column is a JSON field.
+- A port **without** a type checker cannot use `variables` directly. It must pass a schema built from the environment's dataset columns, or from `variables` when the environment has no dataset: a `list<T>` entry is a repeated field, and a `map<K,V>` entry is a JSON field.
 
-The CEL strings extension is enabled for a case that requires `strings-ext` or `format`, and not otherwise.
+**Map variables are JSON columns.** A variable of type `map<K,V>` is stored as one JSON column, as the dataset shows. The type alone does not tell a port that, so the runner must: it names every `map<K,V>` variable of the environment to the port's JSON-variables option (`WithJSONVariables` in Go, `withJsonVariables` in Java, `JsonVariables` in .NET, `json_variables` in Python), or marks it as a JSON field in the schema where the port reads that. This is part of building the environment, not a departure from the port's default options. Without it `page.title` is emitted as a column of a table called `page`, which cannot run.
 
-`object<name>` is a variable whose fields are the columns of the table `name` under `schemas`. It needs the `object-types` capability.
+**The strings extension.** A port with a CEL environment enables the CEL strings extension for a case that requires `strings-ext` or `format`, and not otherwise. A port with no environment to build has nothing to enable, and the rule does not apply to it.
+
+**`format()`.** A port whose CEL library has the strings extension but no `format()` in it declares the function itself, for the cases that require `format`: the member function `string.format(list<dyn>) -> string`.
+
+**`functions`.** A port with a type checker declares each listed function as a global overload with that signature. cel2sql translates the call; the function needs no implementation.
+
+**Row-typed variables.** `object<name>` is a variable whose fields are the columns of the table `name` under `schemas`. It needs the `object-types` capability. When the environment has a dataset, the dataset is that table, under the same name, so the generated SQL, which qualifies each column with `name.`, runs against it as it stands.
+
+Each entry under `schemas` is one column. A port with a type checker gives the field this CEL type:
+
+| `type` | CEL type |
+|---|---|
+| `text` | `string` |
+| `double precision` | `double` |
+| `json`, `jsonb` | `dyn` |
+
+With `repeated: true` the field is `list<T>`, where `T` is the type of the row above. `json: true` says the column holds JSON, and `jsonb: true` that on PostgreSQL it is `jsonb` and not `json`; a port passes both to its schema option, because the SQL for a JSON column differs from the SQL for a plain one. `element_type` is the type of one element of a repeated column, in the same vocabulary as `type`.
 
 ### The `sql-datetime` environment
 
@@ -177,6 +210,7 @@ A capability is something a case needs that not every port has. A runner holds t
 | Capability | The port can |
 |---|---|
 | `regex` | Translate `matches()`. Individual dialects may still reject it. |
+| `matches-function` | Compile the function form `matches(string, string)`. CEL defines it beside the member form `string.matches(string)`, but not every CEL library has it. |
 | `format` | Translate `format()`. |
 | `strings-ext` | Compile the CEL strings extension functions, such as `split`, `join` and `lowerAscii`. |
 | `native-arrays` | Target a dialect's native array type. |
@@ -186,6 +220,31 @@ A capability is something a case needs that not every port has. A runner holds t
 | `type-check` | Reject an ill-typed expression at compile time. |
 
 Skipping for a missing capability is not a failure and is not a gap: it is reported as a skip, with the capability named.
+
+## Tested engines
+
+The suite checks itself: continuous integration runs the SQL text of every case with `rows` on each engine below, and compares the result with the ids of the same case.
+
+| Engine | Versions |
+|---|---|
+| PostgreSQL | 16, 17 |
+| MySQL | 8.0, 8.4 |
+| SQLite | the version on the CI image; 3.45 or later |
+| DuckDB | 1.4.5, 1.5.6, 2.0.0 |
+
+An expectation must hold on every version listed. DuckDB is listed three times because 2.0 changed the language: the `~` operator matches the whole string before 2.0 and any part of it from 2.0, and `UNNEST(list) AS x` names a struct before 2.0 and the element from 2.0. The suite expects the forms that mean the same on both sides, `regexp_matches(...)` and `UNNEST(list) AS _t(x)`. The DuckDB drivers for Java, .NET and Python were still on 1.x when this was written.
+
+What the fixtures assume, and a port's SQL may too:
+
+- **Time zone.** The session is UTC, and a MySQL `DATETIME` or SQLite text timestamp holds UTC.
+- **String comparison is exact.** CEL compares strings character by character. MySQL's default collation ignores case and accents, so the fixtures declare every MySQL string column `utf8mb4_0900_as_cs`. With the default collation `name = 'a'`, `LIKE` and `REGEXP` would also match `A`, and no SQL that cel2sql could reasonably emit prevents it.
+- **MySQL time zone tables.** `CONVERT_TZ` with a zone name needs them. The official container image loads them; a server without them returns NULL.
+
+Known differences from CEL that the suite records and does not hide:
+
+- **SQLite `LIKE`** ignores the case of ASCII letters, so `startsWith` and `endsWith` do too. `strings/starts_with` excepts SQLite from its rows for this reason.
+- **Fractions of a second.** Every timestamp in the dataset is on a whole second. `int(timestamp)` truncates in CEL; the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
+- **`string(timestamp)`** gives a different string on every engine, none of them CEL's. See `casts/cast_string_from_timestamp`.
 
 ## Gaps
 

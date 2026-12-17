@@ -12,29 +12,50 @@ import (
 //
 // MySQL and SQLite have no array type, so lists are stored as JSON, which is
 // also what the cel2sql MySQL and SQLite dialects expect. Maps are JSON on
-// every engine. SQLite has no boolean or timestamp type: booleans are 0 and 1,
-// and timestamps are text in the form its datetime() function returns.
+// every engine. SQLite has no boolean, date or time type: booleans are 0 and
+// 1, and dates and times are text in the form its date and time functions
+// return.
+//
+// json and jsonb hold any JSON value. They differ only on PostgreSQL, which
+// has both types and different operators for each.
+//
+// MySQL compares strings without regard to case unless the column says
+// otherwise, and CEL compares them exactly. So a string column is declared
+// with a collation that is case-sensitive, accent-sensitive and does not pad.
 var sqlTypes = map[string]map[string]string{
 	"postgresql": {
 		"string": "TEXT", "int": "BIGINT", "double": "DOUBLE PRECISION", "bool": "BOOLEAN",
 		"timestamp": "TIMESTAMPTZ", "bytes": "BYTEA", "list<string>": "TEXT[]", "list<int>": "BIGINT[]",
 		"map<string,string>": "JSONB", "map<string,int>": "JSONB",
+		"date": "DATE", "time": "TIME", "datetime": "TIMESTAMP", "json": "JSON", "jsonb": "JSONB",
 	},
 	"mysql": {
-		"string": "VARCHAR(255)", "int": "BIGINT", "double": "DOUBLE", "bool": "BOOLEAN",
+		"string": "VARCHAR(255) COLLATE utf8mb4_0900_as_cs", "int": "BIGINT", "double": "DOUBLE", "bool": "BOOLEAN",
 		"timestamp": "DATETIME(6)", "bytes": "VARBINARY(255)", "list<string>": "JSON", "list<int>": "JSON",
 		"map<string,string>": "JSON", "map<string,int>": "JSON",
+		"date": "DATE", "time": "TIME", "datetime": "DATETIME", "json": "JSON", "jsonb": "JSON",
 	},
 	"sqlite": {
 		"string": "TEXT", "int": "INTEGER", "double": "REAL", "bool": "INTEGER",
 		"timestamp": "TEXT", "bytes": "BLOB", "list<string>": "TEXT", "list<int>": "TEXT",
 		"map<string,string>": "TEXT", "map<string,int>": "TEXT",
+		"date": "TEXT", "time": "TEXT", "datetime": "TEXT", "json": "TEXT", "jsonb": "TEXT",
 	},
 	"duckdb": {
 		"string": "VARCHAR", "int": "BIGINT", "double": "DOUBLE", "bool": "BOOLEAN",
 		"timestamp": "TIMESTAMPTZ", "bytes": "BLOB", "list<string>": "VARCHAR[]", "list<int>": "BIGINT[]",
 		"map<string,string>": "JSON", "map<string,int>": "JSON",
+		"date": "DATE", "time": "TIME", "datetime": "TIMESTAMP", "json": "JSON", "jsonb": "JSON",
 	},
+}
+
+// zonelessLayouts gives, for each column type that holds a date or time with
+// no zone, the form it is written in datasets.yaml and the form it takes in
+// SQL.
+var zonelessLayouts = map[string][2]string{
+	"date":     {"2006-01-02", "2006-01-02"},
+	"time":     {"15:04:05", "15:04:05"},
+	"datetime": {"2006-01-02T15:04:05", "2006-01-02 15:04:05"},
 }
 
 // utcStatement sets the session time zone, so that a timestamp written
@@ -177,6 +198,19 @@ func sqlValue(engine, typ string, v any) (string, error) {
 		default:
 			return "'" + t.Format("2006-01-02 15:04:05") + "'", nil
 		}
+	case "date", "time", "datetime":
+		s, ok := v.(string)
+		if !ok {
+			return "", fmt.Errorf("want a string, got %T", v)
+		}
+		layouts := zonelessLayouts[typ]
+		t, err := time.Parse(layouts[0], s)
+		if err != nil {
+			return "", fmt.Errorf("want the form %s: %w", layouts[0], err)
+		}
+		return "'" + t.Format(layouts[1]) + "'", nil
+	case "json", "jsonb":
+		return jsonLiteral(engine, v)
 	case "bytes":
 		return "", fmt.Errorf("bytes values other than null are not supported yet")
 	case "list<string>", "list<int>":

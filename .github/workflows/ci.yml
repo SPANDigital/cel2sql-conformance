@@ -35,13 +35,26 @@ jobs:
   # The suite checked against itself: on each engine, the SQL text a case
   # expects must select the rows the same case expects. This is what stops a
   # wrong expectation from being copied into four implementations.
+  #
+  # Every version here is listed in SPEC.md under "Tested engines"; change the
+  # two together. DuckDB runs on both sides of 2.0 because 2.0 changed what
+  # `~` and `UNNEST(list) AS x` mean, and the Java, .NET and Python drivers
+  # were still on 1.x.
   selfcheck:
-    name: Self-check on ${{ matrix.engine }}
+    name: Self-check on ${{ matrix.engine }} ${{ matrix.version }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        engine: [postgresql, mysql, sqlite, duckdb]
+        include:
+          - { engine: postgresql, version: "16" }
+          - { engine: postgresql, version: "17" }
+          - { engine: mysql, version: "8.0" }
+          - { engine: mysql, version: "8.4" }
+          - { engine: sqlite, version: "" }
+          - { engine: duckdb, version: "1.4.5" }
+          - { engine: duckdb, version: "1.5.6" }
+          - { engine: duckdb, version: "2.0.0" }
     steps:
       - uses: actions/checkout@v7
 
@@ -61,26 +74,36 @@ jobs:
       - name: Run on PostgreSQL
         if: matrix.engine == 'postgresql'
         run: |
-          docker run -d --name db -e POSTGRES_PASSWORD=conformance postgres:17
-          until docker exec db pg_isready -U postgres; do sleep 2; done
+          docker run -d --name db -e POSTGRES_PASSWORD=conformance postgres:${{ matrix.version }}
+          until docker exec db psql -U postgres -c 'SELECT 1' >/dev/null 2>&1; do sleep 2; done
+          docker exec db psql -U postgres -At -c 'SELECT version()'
           docker exec -i db psql -U postgres -At -q -v ON_ERROR_STOP=1 < run.sql | grep '=' > actual.txt
 
+      # The fixtures hold characters outside ASCII, so the client must send
+      # UTF-8 whatever its locale.
       - name: Run on MySQL
         if: matrix.engine == 'mysql'
         run: |
-          docker run -d --name db -e MYSQL_ROOT_PASSWORD=conformance -e MYSQL_DATABASE=conformance mysql:8.4
+          docker run -d --name db -e MYSQL_ROOT_PASSWORD=conformance -e MYSQL_DATABASE=conformance mysql:${{ matrix.version }}
           until docker exec db mysql -uroot -pconformance -e 'SELECT 1' conformance >/dev/null 2>&1; do sleep 3; done
-          docker exec -i db mysql -uroot -pconformance -N --raw conformance < run.sql | grep '=' > actual.txt
+          docker exec db mysql -uroot -pconformance -N -e 'SELECT VERSION()'
+          docker exec -i db mysql -uroot -pconformance -N --raw --default-character-set=utf8mb4 conformance < run.sql | grep '=' > actual.txt
 
       - name: Run on SQLite
         if: matrix.engine == 'sqlite'
-        run: sqlite3 -bail conformance.db < run.sql > actual.txt
+        run: |
+          sqlite3 --version
+          sqlite3 -bail conformance.db < run.sql > actual.txt
 
+      # DuckDB's own install script fetches the release named in
+      # DUCKDB_VERSION and puts the binary under ~/.duckdb/cli/<version>.
       - name: Run on DuckDB
         if: matrix.engine == 'duckdb'
         run: |
-          curl -fsSL https://install.duckdb.org | sh
-          ~/.duckdb/cli/latest/duckdb -bail -noheader -list < run.sql > actual.txt
+          curl -fsSL https://install.duckdb.org | DUCKDB_VERSION=${{ matrix.version }} sh
+          duckdb="$HOME/.duckdb/cli/${{ matrix.version }}/duckdb"
+          "$duckdb" --version
+          "$duckdb" -bail -noheader -list < run.sql > actual.txt
 
       - name: Compare
         run: diff expected.txt actual.txt

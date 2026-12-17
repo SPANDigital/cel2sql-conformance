@@ -38,6 +38,8 @@ With one suite, a bug or a feature is written down once. Every implementation is
 - `sql` is checked as exact text, on all seven dialects.
 - `rows` is checked by running the generated SQL on PostgreSQL, MySQL, SQLite and DuckDB.
 
+Every case that can be run has `rows`. The few that cannot say why in `unexecuted`, and `conformance validate` refuses a case with neither.
+
 Text alone is not enough: the injection bug produced exactly the text its tests expected. Results alone are not enough either: they cannot cover BigQuery, Spark or OpenSearch, and they let implementations drift apart in what they emit.
 
 [SPEC.md](SPEC.md) defines every field and what a runner must do.
@@ -70,13 +72,14 @@ go run ./cmd/conformance validate   # what CI runs
 ```
 
 - Take the expected SQL from an implementation whose output you have **run on a real database**, not from what looks right.
-- Give a case `rows` whenever its environment has a dataset. A case that only checks text can encode a bug.
+- Give a case `rows`: work out the ids from what CEL means, then run it. A case that only checks text can encode a bug. If the expression is not a condition, say so in `unexecuted` and add a second case that compares its value.
+- If no row tells the right answer from a wrong one, add a row to `fixtures/datasets.yaml` rather than accept `ids: []`.
 - A case's expected output changes only when the old expectation was wrong. New behaviour is a new case with a new id.
 - Never reuse an id.
 
 ## The suite checks itself
 
-For every case with `rows`, CI runs the SQL text the case expects on PostgreSQL, MySQL, SQLite and DuckDB, and compares the result with the rows the same case expects:
+For every case with `rows`, CI runs the SQL text the case expects on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, and DuckDB 1.4, 1.5 and 2.0, and compares the result with the rows the same case expects:
 
 ```
 go run ./cmd/conformance selfcheck mysql   # a SQL script to run after fixtures/ddl/mysql.sql
@@ -88,9 +91,11 @@ So an expectation cannot enter the suite unless it runs and returns the right ro
 - **MySQL list membership.** `name in ["a", "b"]` became `JSON_CONTAINS(JSON_ARRAY('a', 'b'), CAST(name AS JSON))`, which fails with "Invalid JSON text" for any value that is not itself JSON. The suite expects `JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('a', 'b'))`.
 - **DuckDB negative durations.** `INTERVAL -30 MINUTE` is a parser error on DuckDB. The suite expects `INTERVAL (-30) MINUTE`.
 
+At first only 15 of 80 cases had `rows`. The rest had been exported from the Go library's test catalogue, which compares text. Running all of them found more: text that no engine accepts (`ARRAY[1, 2, 3][1]` and `CAST(TRUE AS BIGINT)` on PostgreSQL, `AT TIME ZONE` and a chained `->` on MySQL), text that runs and selects the wrong rows (`~` and `UNNEST(list) AS x` on DuckDB before 2.0, `CAST(TRUE AS CHAR)` on MySQL, which is `1`), and text that depends on the engine version. [SPEC.md](SPEC.md#tested-engines) lists the versions the suite runs on and what it assumes of them.
+
 ## Status
 
-Version 0.x: the format may still change while the four runners are written. The first cases come from the Go library's shared catalogue, plus the escaping and duration cases from the December 2026 fixes.
+Version 0.x: the format may still change while the four runners are written. The first cases come from the Go library's shared catalogue, plus the escaping and duration cases from the December 2026 fixes. Every one of them has since been run.
 
 ## Licence
 
