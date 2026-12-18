@@ -17,10 +17,10 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.4.0 | 1136 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.4.0 | 954 | 23 | 0 | 161 | 84% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.4.0 | 922 | 20 | 35 | 161 | 81% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.4.0 | 845 | 20 | 112 | 161 | 74% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.5.0 | 1136 | 2 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.5.0 | 964 | 13 | 0 | 161 | 85% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.5.0 | 931 | 11 | 35 | 161 | 82% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.5.0 | 855 | 10 | 112 | 161 | 75% |
 
 The suite has 169 cases and 1138 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -31,10 +31,10 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
 | postgresql | 169 | 169 | 168 | 161 | 147 |
-| mysql | 159 | 159 | 154 | 148 | 134 |
-| sqlite | 153 | 153 | 144 | 140 | 127 |
+| mysql | 159 | 159 | 158 | 151 | 138 |
+| sqlite | 153 | 153 | 151 | 147 | 134 |
 | duckdb | 167 | 167 | 164 | 160 | 146 |
-| bigquery | 166 | 164 | 162 | 157 | 146 |
+| bigquery | 166 | 164 | 161 | 156 | 145 |
 | spark | 163 | 163 | 162 | 156 | 145 |
 | opensearch | 161 | 161 | - | - | - |
 
@@ -54,13 +54,7 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
-| `comprehensions/all` |  | mysql, sqlite | mysql, sqlite | mysql, sqlite |
-| `comprehensions/exists` |  | mysql, sqlite | mysql, sqlite | mysql, sqlite |
-| `comprehensions/exists_one` |  | mysql, sqlite | mysql, sqlite | mysql, sqlite |
-| `comprehensions/filter` |  | sqlite | sqlite | sqlite |
-| `comprehensions/filter_size` |  | mysql, sqlite, bigquery | mysql, sqlite, bigquery | mysql, sqlite, bigquery |
-| `comprehensions/map_transform` |  | sqlite | sqlite | sqlite |
-| `comprehensions/map_transform_membership` |  | sqlite | sqlite | sqlite |
+| `comprehensions/filter_size` |  | bigquery | bigquery | bigquery |
 
 ### json
 
@@ -77,6 +71,8 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 | `json/json_has_nested_field` |  |  |  | no object-types |
 | `json/json_has_field_json_column` |  |  |  | no object-types |
 | `json/json_has_field_negated` |  |  |  | no object-types |
+| `json/json_int_compared_with_expression` |  | bigquery | bigquery | bigquery |
+| `json/json_list_exists` |  |  | mysql |  |
 | `json/json_array_exists` |  |  |  | no object-types |
 | `json/json_array_all` |  |  |  | no object-types |
 
@@ -125,6 +121,6 @@ None.
 Each implementation's `gaps.yaml` gives the SQL it produced or the error the database returned:
 
 - [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 2 cases
-- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 12 cases
-- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 11 cases
-- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 11 cases
+- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 7 cases
+- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 7 cases
+- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 6 cases
