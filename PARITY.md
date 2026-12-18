@@ -17,10 +17,10 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.6.0 | 1316 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.6.0 | 1117 | 13 | 0 | 188 | 85% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.6.0 | 1085 | 10 | 35 | 188 | 82% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.6.0 | 932 | 10 | 188 | 188 | 71% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.7.0 | 1316 | 2 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.7.0 | 1117 | 13 | 0 | 188 | 85% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.7.0 | 1085 | 10 | 35 | 188 | 82% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.7.0 | 932 | 10 | 188 | 188 | 71% |
 
 The suite has 196 cases and 1318 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
