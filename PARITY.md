@@ -17,10 +17,10 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.5.0 | 1264 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.5.0 | 1073 | 13 | 0 | 180 | 85% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.5.0 | 1040 | 11 | 35 | 180 | 82% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.5.0 | 908 | 10 | 168 | 180 | 72% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.6.0 | 1264 | 2 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.6.0 | 1073 | 13 | 0 | 180 | 85% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.6.0 | 1041 | 10 | 35 | 180 | 82% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.6.0 | 908 | 10 | 168 | 180 | 72% |
 
 The suite has 188 cases and 1266 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -31,7 +31,7 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
 | postgresql | 188 | 188 | 187 | 180 | 156 |
-| mysql | 178 | 178 | 177 | 170 | 147 |
+| mysql | 178 | 178 | 177 | 171 | 147 |
 | sqlite | 171 | 171 | 169 | 165 | 142 |
 | duckdb | 186 | 186 | 183 | 179 | 155 |
 | bigquery | 183 | 181 | 178 | 173 | 154 |
@@ -72,7 +72,6 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 | `json/json_has_field_json_column` |  |  |  | no object-types |
 | `json/json_has_field_negated` |  |  |  | no object-types |
 | `json/json_int_compared_with_expression` |  | bigquery | bigquery | bigquery |
-| `json/json_list_exists` |  |  | mysql |  |
 | `json/json_array_exists` |  |  |  | no object-types |
 | `json/json_array_all` |  |  |  | no object-types |
 | `json/json_array_objects_has_nested` |  |  |  | no object-types |
@@ -132,5 +131,5 @@ Each implementation's `gaps.yaml` gives the SQL it produced or the error the dat
 
 - [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 2 cases
 - [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 7 cases
-- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 7 cases
+- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 6 cases
 - [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 6 cases
