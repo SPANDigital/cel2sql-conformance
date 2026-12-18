@@ -322,6 +322,12 @@ A JSON value whose CEL type is a number, such as a value of a `map<string,int>` 
 
 Uncast, the text fails on PostgreSQL in arithmetic (`x->>'k' + 1` is `x->>('k' + 1)`) and against a column (`integer = text`), and on DuckDB and BigQuery in arithmetic. BigQuery has no `::` cast. See `json/json_int_comparison`, `json/json_int_arithmetic` and `json/json_int_compared_with_expression`.
 
+As an operand of `*`, `/`, `%` or unary minus the form is written in parentheses, on every dialect: `((x->>'k')::numeric) * 1.5`, `((x->>'$.k') + 0) * 1.5`. Without them MySQL, SQLite and Spark read `(x->>'$.k') + 0 * 1.5` as the value plus 0.
+
+The rule is the same for a JSON value whose CEL type is `dyn`, such as a field of a JSON column or of an element of a JSON list, when it is compared with a number or is an operand of arithmetic with one: the other operand says that it is a number. A field of the iteration variable of a comprehension over a list of objects (see [JSON lists](#json-lists)) is converted like any other, with the iteration variable in place of the column: `(i->>'qty')::numeric` over `jsonb_array_elements`, `(i.value->>'$.qty') + 0` over `JSON_TABLE`, `(json_extract(i.value, '$.qty')) + 0` over `json_each`, `(i->>'qty')::DOUBLE` over `UNNEST(CAST(... AS JSON[]))`, `CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)`, `(get_json_object(i, '$.qty')) + 0`. Uncast, `i->>'qty' > 5` fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB. See the cases whose ids contain `objects_number`.
+
+In CEL a JSON number of type `dyn` is a `double`, as in CEL's conversion of JSON (`google.protobuf.Value`). CEL compares it with an int, so `i.qty > 5` holds for 10, but has no arithmetic between it and an int: `i.qty * 2` fails, and the cases write `i.qty * 1.5`.
+
 ## JSON lists
 
 A list held in JSON is read the same way however its CEL type is known: as a `list<string>` value of a `map` variable (`doc.labels`), as a repeated JSON column (`product.tags`), or as a `dyn` value reached through a JSON column (`product.metadata.labels`, `product.metadata.specs.finishes`).
