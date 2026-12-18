@@ -297,7 +297,7 @@ Before 2.0, DuckDB parses `->` and `->>` with lower precedence than whatever sta
 
 2.0.0 reads all of these correctly. A form right on every tested version parenthesises the access, so on DuckDB a single-step JSON access is written in parentheses when it is an operand of a comparison, except in two places where nothing can precede it:
 
-- the comparison is the whole condition and the access is its left operand: `page->>'title' = 'test'` (`basic/field_select`, `json/json_field_access`);
+- the comparison is the whole condition and the access is its left operand: `page->>'title' = 'test'` (`basic/field_select`, `json/json_field_access`). The `WHERE` of a comprehension's subquery is a whole condition in this sense: `... AS _t(v) WHERE v->>'color' = 'red'` (`json/json_dyn_list_objects_exists`);
 - the comparison is the whole of a parenthesised group, as the operand of `NOT` is: `NOT (page->>'title' = 'test')`.
 
 Anywhere else it is parenthesised: `'test' = (page->>'title')`, `age > 30 AND (page->>'title') = 'test'`, and both sides of `(page->>'title') = 'test' OR (page->>'title') = 'about'`. An access that is a function argument begins its own expression and needs none: `json_each(doc->'labels')`. A chain of two or more steps is always parenthesised, because 2.0 misreads the chain itself (`json/json_nested_access`), and that includes a chain that is a function argument: `json_each((product.metadata->'specs'->'finishes'))` (`json/json_dyn_nested_list_membership`).
