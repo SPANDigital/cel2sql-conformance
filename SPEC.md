@@ -308,16 +308,43 @@ A comprehension over a JSON array on DuckDB casts the array to `VARCHAR[]` and u
 
 ## Double literals
 
-A CEL double literal is written in SQL with a decimal point or an exponent, so that every engine reads it as a fraction and not as an integer. A whole number keeps its point: `2.0` is `2.0`, `-1.0` is `-1.0`, never `2` or `-1`. Otherwise the shortest form that reads back as the same double is used, as before: `50000.50` is `50000.5` (`parameterized/double_equality`).
+A CEL double literal is written in SQL from the shortest digits that read back as the same double, with a point or with an exponent depending on its magnitude:
+
+1. **Digits.** Take the decimal with the fewest significant digits that reads back as the double, and of those the one closest to it. These are the digits of Go's `strconv.FormatFloat(x, 'e', -1, 64)`, .NET's `x.ToString("R", CultureInfo.InvariantCulture)` (.NET Core 3.0 and later) and Python's `repr(x)`. Java's `Double.toString` is not quite this: it never gives a single digit, and where the shortest is one digit it gives the closest two, which can differ (`Double.MIN_VALUE` is `4.9E-324`, where the rule gives `5e-324`).
+2. **With a point** if the value is zero or its magnitude is at least 1e-4 and less than 1e15: the digits in positional notation, with a point and at least one digit after it. A whole number ends in `.0`.
+3. **With an exponent** otherwise: d₁, then, if there is more than one digit, a point and the rest; then a lower-case `e`; then the exponent in decimal, with a minus sign if it is negative and no plus sign or leading zeros.
+4. A negative value, `-0.0` included, begins with a minus sign.
+
+| CEL | SQL |
+|---|---|
+| `2.0`, `-1.0`, `0.0`, `-0.0` | `2.0`, `-1.0`, `0.0`, `-0.0` |
+| `1.5`, `14.5`, `50000.50` | `1.5`, `14.5`, `50000.5` |
+| `100000.0`, `1e6`, `1.0e7` | `100000.0`, `1000000.0`, `10000000.0` |
+| `123456789.5`, `999999999999999.0` | `123456789.5`, `999999999999999.0` |
+| `0.0001` | `0.0001` |
+| `1e15`, `10000000000000000.0`, `1E21`, `1e+22` | `1e15`, `1e16`, `1e21`, `1e22` |
+| `-15000000000000000.0` | `-1.5e16` |
+| `0.00001`, `0.00009999` | `1e-5`, `9.999e-5` |
+| `1.7976931348623157e308`, `5e-324` | `1.7976931348623157e308`, `5e-324` |
+
+The same text is written on every dialect, wherever the literal is, and however the CEL source spells the number. It is never a bare integer (`2`) and never a cast. A bound parameter carries its own type and is unaffected, provided the port binds a double as a floating-point value: a whole-number double bound as an integer divides as an integer on SQLite.
 
 Written as an integer, the literal changes the result wherever the other operand is an integer in SQL:
 
 - **Integer division.** On PostgreSQL and SQLite, `/` between two integers truncates toward zero: `7 / 4` is 1 and `-3 / 2` is -1, where `7.0 / 4.0` is 1.75 and `-3.0 / 2.0` is -1.5. On SQLite a JSON number that is a whole number is an integer, whatever its CEL type, so `((json_extract(x, '$.k')) + 0) / 2` truncates too. MySQL's `/` and DuckDB's `/` (1.4.5, 1.5.6 and 2.0.0) give a fraction for two integers, so on those two engines either text selects the same rows.
 - **Overflow.** On PostgreSQL and DuckDB a literal such as `100000` is a 32-bit integer, and `100000 * 100000` fails ("integer out of range"; "Overflow in multiplication of INT32").
 
-A column of type `double` is a floating-point column on every engine, and dividing it by `2` gives a fraction, but the rule does not depend on what the other operand is: no case expects `2` for a double literal. In CEL a double cannot be divided by or multiplied with an int, so `age / 2.0` fails to compile; the cases divide a double column, a JSON number, or another literal. A bound parameter carries its own type and is unaffected, provided the port binds a double as a floating-point value: a whole-number double bound as an integer divides as an integer on SQLite.
+In CEL a double cannot be divided by or multiplied with an int, so `age / 2.0` fails to compile; the cases divide a double column, a JSON number, or another literal.
 
-See `operators/double_literal_whole_number_division`, `operators/double_literal_whole_number_product`, `json/json_number_divided_by_whole_double` and `json/json_array_objects_number_divided_by_whole_double`. Where a literal of large or small magnitude uses an exponent (`1e+06` or `1000000.0`) is not yet fixed by any case.
+**A literal with a point is a decimal on some engines.** On MySQL (8.0, 8.4), DuckDB (1.4.5, 1.5.6, 2.0.0) and Spark (by its documentation) a number with a point and no exponent is an exact DECIMAL: `1.5` is `DECIMAL(2,1)`. With an exponent it is `DOUBLE`. PostgreSQL reads both forms as `numeric`, which holds every finite double; SQLite reads both as `REAL`, and BigQuery as `FLOAT64` (by its documentation). Against a double column, or a JSON number in the form of [JSON numbers](#json-numbers), which is a double on MySQL and DuckDB, a decimal becomes a double and the form makes no difference. Where two literals meet, the arithmetic is decimal and differs from CEL's:
+
+- **Overflow on DuckDB.** A product of decimals whose widths fit in 64 bits is computed in 64 bits, and fails when the digits of the factors together do not fit: `123456789.5 * 123456789.5` and `100000.0 * 100000.0 * 100000.0` fail ("Overflow in multiplication of DECIMAL(18)"), and so does a product whose digits after the point exceed 38 ("Needed scale 40 ... Max scale is 38").
+- **Lost digits on MySQL.** A product of decimals keeps at most 30 digits after the point.
+- **Exact arithmetic.** `0.1 + 0.2 = 0.3` is true with decimals, and false with doubles, as in CEL. On PostgreSQL this holds in either form.
+
+The suite accepts these to keep ordinary literals readable, and implementations write the form above anyway. `operators/double_literal_product_with_fraction` excepts DuckDB from its rows for this reason. The limit 1e15 keeps a literal with a point short: below it there are at most 15 digits before the point, so a literal of magnitude 1 or more is at most `DECIMAL(17,x)` on DuckDB and fits in 64 bits (`999999999999999.0` is `DECIMAL(16,1)`, and `999999999999999.0 * 10.0` succeeds). From 1e15 up, where `10000000000000000.0` would be `DECIMAL(18,1)` and its square fails on DuckDB, and below 1e-4, where products of a few small decimals run out of digits after the point, the exponent makes the literal a DOUBLE (`operators/double_literal_product_large`, `operators/double_literal_product_small`). No limit avoids the overflow entirely: two literals as ordinary as `123456789.5` overflow, because what overflows is the count of digits of all the factors together.
+
+See the cases whose ids begin `operators/double_literal`, `json/json_number_divided_by_whole_double`, `json/json_array_objects_number_divided_by_whole_double` and `json/json_number_times_large_double`. Up to v0.9.0 the suite left open where an exponent began; no expectation of an earlier case changed when v0.10.0 fixed it.
 
 ## JSON numbers
 
