@@ -1,0 +1,68 @@
+{{define "header"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{if .Title}}{{.Title}} · {{end}}cel2sql conformance suite</title>
+<meta name="description" content="Test cases shared by every implementation of cel2sql, which turns a CEL expression into a SQL condition.">
+<link rel="stylesheet" href="{{.Root}}style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="{{.Root}}index.html">cel2sql conformance</a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="{{.Root}}index.html"{{if eq .Nav "home"}} aria-current="page"{{end}}>Home</a></li>
+        <li><a href="{{.Root}}cases.html"{{if eq .Nav "cases"}} aria-current="page"{{end}}>Cases</a></li>
+        <li><a href="{{.Root}}parity.html"{{if eq .Nav "parity"}} aria-current="page"{{end}}>Parity</a></li>
+        <li><a href="{{.Root}}spec.html"{{if eq .Nav "spec"}} aria-current="page"{{end}}>Spec</a></li>
+        <li><a href="{{.Site.SuiteRepo}}">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+{{- if .Site.Unavailable}}
+<p class="notice" role="note">The gap lists of {{range $i, $n := .Site.Unavailable}}{{if $i}}, {{end}}{{$n}}{{end}} could not be read when this site was built, so their status is shown as <span class="badge unknown">unknown</span>.</p>
+{{- end}}
+{{end}}
+
+{{define "footer"}}
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Suite version <strong>{{.Site.Version}}</strong> · generated {{.Site.Generated}} · {{.Site.CaseCount}} cases, {{.Site.UnitCount}} units ·
+    <a href="{{.Site.SuiteRepo}}">source on GitHub</a></p>
+  </div>
+</footer>
+</body>
+</html>
+{{end}}
+
+{{define "summary-table"}}
+<div class="table-wrap">
+<table>
+  <caption class="visually-hidden">Units per implementation by status</caption>
+  <thead>
+    <tr><th scope="col">Implementation</th><th scope="col">Suite version</th><th scope="col" class="num">Pass</th><th scope="col" class="num">Gap</th><th scope="col" class="num">No capability</th><th scope="col" class="num">No dialect</th>{{if .Site.AnyUnknown}}<th scope="col" class="num">Unknown</th>{{end}}<th scope="col" class="num">Passing</th></tr>
+  </thead>
+  <tbody>
+  {{- range .Site.Ports}}
+    <tr>
+      <th scope="row"><a href="{{.RepoURL}}">{{.Name}}</a></th>
+      <td>{{if .VersionIsHash}}<code>{{.Version}}</code>{{else}}{{.Version}}{{end}}</td>
+      <td class="num">{{.Pass}}</td><td class="num">{{.Gap}}</td><td class="num">{{.NoCap}}</td><td class="num">{{.NoDialect}}</td>{{if $.Site.AnyUnknown}}<td class="num">{{.Unknown}}</td>{{end}}
+      <td class="num">{{if .Unavailable}}unknown{{else}}{{.Percent}}%{{end}}</td>
+    </tr>
+  {{- end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+
+{{define "badge"}}{{if .URL}}<a class="badge {{.Class}}" href="{{.URL}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Label}}</a>{{else}}<span class="badge {{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Label}}</span>{{end}}{{end}}
+
+{{define "dialects"}}{{range $i, $d := .}}{{if $i}}, {{end}}{{$d}}{{end}}{{end}}

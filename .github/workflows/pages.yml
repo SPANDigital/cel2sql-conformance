@@ -1,0 +1,69 @@
+name: Pages
+
+# Publishes the website at https://spandigital.github.io/cel2sql-conformance/.
+# It shows each implementation's status from its gaps.yaml, which changes in
+# its own repository, so the site is also rebuilt after the parity job and
+# daily. The parity job pushes PARITY.md with GITHUB_TOKEN, which starts no
+# push workflow, hence workflow_run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cases/**"
+      - "environments.yaml"
+      - "ports.yaml"
+      - "fixtures/**"
+      - "SPEC.md"
+      - "README.md"
+      - "PARITY.md"
+      - "cmd/conformance/**"
+  workflow_run:
+    workflows: [Parity]
+    types: [completed]
+  schedule:
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      # The tags give the suite version shown on the site. After the parity
+      # job, build from main, which holds the PARITY.md it may have pushed.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build the site
+        run: go run ./cmd/conformance site -out _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

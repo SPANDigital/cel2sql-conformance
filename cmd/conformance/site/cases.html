@@ -1,0 +1,73 @@
+{{template "header" .}}
+<h1>All cases</h1>
+<p class="meta">{{.Site.CaseCount}} cases in {{len .Site.Groups}} categories.</p>
+
+<form id="filter" class="filter" hidden>
+  <div class="field field-text">
+    <label for="f-q">Search</label>
+    <input id="f-q" name="q" type="search" placeholder="id, CEL or note" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="f-category">Category</label>
+    <select id="f-category" name="category">
+      <option value="">All</option>
+      {{- range .Site.Groups}}
+      <option value="{{.Name}}">{{.Name}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-dialect">Dialect</label>
+    <select id="f-dialect" name="dialect">
+      <option value="">All</option>
+      {{- range .Site.Dialects}}
+      <option value="{{.}}">{{.}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-impl">Implementation</label>
+    <select id="f-impl" name="impl">
+      <option value="">All</option>
+      {{- range .Site.Ports}}
+      <option value="{{.Slug}}">{{.Name}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">Any</option>
+      {{- range .Site.Statuses}}
+      <option value="{{.Value}}">{{.Label}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="field field-reset">
+    <button type="reset">Clear</button>
+  </div>
+  <p id="filter-count" class="filter-count" aria-live="polite"></p>
+</form>
+<noscript><p class="muted">Turn on JavaScript to filter the list. Every case is listed below.</p></noscript>
+
+<ul class="entries" id="entries">
+{{- range .Site.Cases}}
+  <li class="entry" data-category="{{.Group}}" data-units="{{.Units}}">
+    <div class="entry-text">
+      <a class="entry-id" href="{{.Href}}">{{.ID}}</a>
+      <pre class="code cel"><code>{{.CEL}}</code></pre>
+      {{- with .Note}}
+      <p class="note">{{.}}</p>
+      {{- end}}
+    </div>
+    <ul class="summary">
+      {{- range .Summary}}
+      <li><span class="impl">{{.Port}}</span>{{range .Counts}} <span class="badge {{.Class}}">{{.N}} {{.Label}}</span>{{end}}</li>
+      {{- end}}
+    </ul>
+  </li>
+{{- end}}
+</ul>
+<p id="no-results" class="muted" hidden>No case matches.</p>
+<script src="filter.js"></script>
+{{template "footer" .}}

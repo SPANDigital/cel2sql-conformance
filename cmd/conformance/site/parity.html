@@ -1,0 +1,76 @@
+{{template "header" .}}
+<h1>Parity</h1>
+<p>What each implementation of cel2sql does with each case in this suite, read from the <code>conformance/gaps.yaml</code> on the main branch of its repository. The same data generates <a href="{{.Site.SuiteRepo}}/blob/main/PARITY.md">PARITY.md</a>.</p>
+<p>A <strong>unit</strong> is one case on one dialect. For each implementation a unit is one of:</p>
+<ul>
+  <li><span class="badge pass">pass</span> the implementation produces the expected SQL, and the SQL selects the expected rows.</li>
+  <li><span class="badge gap">gap</span> it is known not to, and says why in its <code>gaps.yaml</code>.</li>
+  <li><span class="badge nocap">no capability</span> the case needs something the implementation's CEL library cannot express. See <a href="spec.html#capabilities">Capabilities</a>.</li>
+  <li><span class="badge nodialect">no dialect</span> the implementation does not target that dialect.</li>
+</ul>
+
+<h2 id="summary">Summary</h2>
+{{template "summary-table" .}}
+<p>The suite has {{.Site.CaseCount}} cases and {{.Site.UnitCount}} units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.</p>
+
+<h2 id="by-dialect">By dialect</h2>
+<p>Units that pass, out of the units the suite asserts on that dialect. A dash means the implementation does not target the dialect.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Dialect</th><th scope="col" class="num">Units</th>{{range .Site.Ports}}<th scope="col" class="num">{{.Name}}</th>{{end}}</tr></thead>
+  <tbody>
+  {{- range .Site.ByDialect}}
+    <tr><th scope="row">{{.Dialect}}</th><td class="num">{{.Units}}</td>{{range .Cells}}<td class="num">{{.}}</td>{{end}}</tr>
+  {{- end}}
+  </tbody>
+</table>
+</div>
+
+<h2 id="not-everywhere">Cases that do not pass everywhere</h2>
+<p>Each cell lists the dialects on which the implementation has a gap, or the capability it lacks. Dialects an implementation does not target are left out.</p>
+{{- range .Site.NotPassing}}
+<h3 id="not-everywhere-{{.Name}}">{{.Name}}</h3>
+<div class="table-wrap">
+<table class="matrix">
+  <thead><tr><th scope="col">Case</th>{{range $.Site.Ports}}<th scope="col">{{.Name}}</th>{{end}}</tr></thead>
+  <tbody>
+  {{- range .Rows}}
+    <tr><th scope="row"><a href="{{.Href}}">{{.ID}}</a></th>{{range .Cells}}<td>{{template "badge" .}}</td>{{end}}</tr>
+  {{- end}}
+  </tbody>
+</table>
+</div>
+{{- else}}
+<p>None.</p>
+{{- end}}
+
+<h2 id="shared">Gaps every implementation has</h2>
+{{- if .Site.Shared}}
+<p>Cases where all of them have a gap on the same dialect. These are the defects that were copied from one implementation to the next.</p>
+<ul>
+  {{- range .Site.Shared}}
+  <li><a href="{{.Href}}">{{.ID}}</a> on {{.Dialects}}</li>
+  {{- end}}
+</ul>
+{{- else}}
+<p>None.</p>
+{{- end}}
+
+<h2 id="reasons">Why each gap exists</h2>
+<p>Each implementation's <code>gaps.yaml</code> gives the SQL it produced or the error the database returned:</p>
+<ul>
+  {{- range .Site.Ports}}
+  <li><a href="{{.GapsURL}}">{{.Name}}</a>: {{if .Unavailable}}unknown{{else}}{{.GapCount}} cases{{end}}</li>
+  {{- end}}
+</ul>
+
+{{- if .Site.Unmatched}}
+<h2 id="unmatched">Entries that match nothing</h2>
+<p>These usually mean an implementation is pinned to an older or newer version of the suite.</p>
+<ul>
+  {{- range .Site.Unmatched}}
+  <li>{{.Port}} lists <code>{{.ID}}</code>, which is not a case in this version of the suite.</li>
+  {{- end}}
+</ul>
+{{- end}}
+{{template "footer" .}}

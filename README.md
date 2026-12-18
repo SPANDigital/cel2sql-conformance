@@ -2,6 +2,8 @@
 
 Test cases shared by every implementation of cel2sql, the library that turns a [CEL](https://cel.dev) expression into a SQL condition.
 
+Browse the cases, the expected SQL for each dialect and what each implementation passes at **<https://spandigital.github.io/cel2sql-conformance/>**.
+
 | Implementation | Language |
 |---|---|
 | [cel2sql](https://github.com/SPANDigital/cel2sql) | Go (the original) |

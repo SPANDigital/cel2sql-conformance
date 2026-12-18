@@ -5,3 +5,4 @@ selfcheck.sql
 expected.txt
 actual.txt
 run.sql
+_site/
