@@ -191,7 +191,7 @@ Each entry under `schemas` is one column. A port with a type checker gives the f
 | `double precision` | `double` |
 | `json`, `jsonb` | `dyn` |
 
-With `repeated: true` the field is `list<T>`, where `T` is the type of the row above. `json: true` says the column holds JSON, and `jsonb: true` that on PostgreSQL it is `jsonb` and not `json`; a port passes both to its schema option, because the SQL for a JSON column differs from the SQL for a plain one. `element_type` is the type of one element of a repeated column, in the same vocabulary as `type`.
+With `repeated: true` the field is `list<T>`, where `T` is the type of the row above. `json: true` says the column holds JSON, and `jsonb: true` that on PostgreSQL it is `jsonb` and not `json`; a port passes both to its schema option, because the SQL for a JSON column differs from the SQL for a plain one. `element_type` is the type of one element of a repeated column, in the same vocabulary as `type`: `text` for strings, `json` or `jsonb` for objects. It may be absent, and then the schema does not say; a port passes the field without one (`product.keywords`, `product.aliases`).
 
 ### The `sql-datetime` environment
 
@@ -244,6 +244,31 @@ On Spark, `getSeconds` is `second(x)`, not `EXTRACT(SECOND FROM x)`: Spark's doc
 
 Without an argument the result is in UTC. With a zone name it is the local time in that zone. In the parameterized conversion the zone is a bound parameter and comes before the value it is compared with. SQLite has no time zone data, so an accessor with a zone must fail there with `unsupported-dialect-feature`.
 
+## `lastIndexOf` with an offset
+
+`s.lastIndexOf(sub, offset)` is the index of the last match of `sub` in `s` that **starts** at or before `offset`. A match that starts exactly at `offset` counts, and may end after it: `"Carol".lastIndexOf("o", 3)` and `"Carol".lastIndexOf("ol", 3)` are both 3. An offset at or beyond the end of the string gives -1, even where the string holds a match, and a negative offset is an error (cel-go, `ext/README.md`, LastIndexOf: `'hello mellow'.lastIndexOf('ello', 20)` is -1, `lastIndexOf('ello', -1)` an error).
+
+The SQL searches the prefix of `s` that ends where a match starting at `offset` would end, `SUBSTRING(s, 1, offset + LENGTH(sub))`, with the form used without an offset, and first tests that the offset is inside the string:
+
+```sql
+CASE WHEN LENGTH(s) > offset AND POSITION(REVERSE(sub) IN REVERSE(p)) > 0
+  THEN LENGTH(p) - POSITION(REVERSE(sub) IN REVERSE(p)) - LENGTH(sub) + 1
+  ELSE -1 END
+```
+
+where `p` is that prefix, written out each time. `LENGTH` and `POSITION` are each dialect's own forms, as without an offset (`CHAR_LENGTH` on MySQL, `STRPOS(haystack, needle)` on BigQuery). `SUBSTRING(s, 1, offset)` is wrong: it drops a match that starts at the offset. Ignoring the offset is wrong too: it finds a later match. A literal negative offset must fail with `invalid-arguments`. SQLite has no `REVERSE`, so `lastIndexOf` must fail there with `unsupported-dialect-feature`, with or without an offset; `strings/last_index_of_negative_offset` does not assert SQLite, where either failure may come first.
+
+The cases are `strings/last_index_of` and those beginning `strings/last_index_of_offset`. They do not cover an empty `sub`, for which CEL gives the offset, clamped to the length of the string.
+
+## `SUBSTRING` arguments
+
+`s.substring(start, end)` is `SUBSTRING(s, start + 1, end - start)`. With both bounds literals the two numbers are folded, as in `strings/substring`. Otherwise:
+
+- A literal start is folded into the position, and subtracted as a number in the length: `name.substring(1, size(name))` is `SUBSTRING(name, 2, LENGTH(name) - 1)`.
+- A start that is not a literal is written in parentheses in the length, so that a start of more than one term is subtracted whole: `name.substring(size(name) - 2, size(name))` is `SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2))`. `LENGTH(name) - LENGTH(name) - 2` is -2.
+
+PostgreSQL declares `SUBSTRING(text, integer [, integer])` only, and a CEL int is `bigint`, which does not convert to `integer` implicitly ("function substring(text, bigint, bigint) does not exist"). This is so for a `BIGINT` column such as `age`, and for any int bound as a parameter, which drivers send as `int8`. So on PostgreSQL each bound that is not an integer literal is written `CAST(x AS INTEGER)`, which also keeps it in one piece and needs no parentheses: `SUBSTRING(name, CAST(LENGTH(name) - 2 AS INTEGER) + 1, CAST(LENGTH(name) AS INTEGER) - CAST(LENGTH(name) - 2 AS INTEGER))`. The rule is the same for a bound whose SQL is already `integer`, such as `LENGTH(name)`, so that it does not depend on knowing the SQL type of each expression. A value beyond the range of `integer` fails on PostgreSQL. See `strings/substring_expression_start` and `strings/substring_expression_end`.
+
 ## JSON access on DuckDB
 
 Before 2.0, DuckDB parses `->` and `->>` with lower precedence than whatever stands to their left in the same expression. Tested on 1.4.5 and 1.5.6:
@@ -257,7 +282,7 @@ Before 2.0, DuckDB parses `->` and `->>` with lower precedence than whatever sta
 - the comparison is the whole condition and the access is its left operand: `page->>'title' = 'test'` (`basic/field_select`, `json/json_field_access`);
 - the comparison is the whole of a parenthesised group, as the operand of `NOT` is: `NOT (page->>'title' = 'test')`.
 
-Anywhere else it is parenthesised: `'test' = (page->>'title')`, `age > 30 AND (page->>'title') = 'test'`, and both sides of `(page->>'title') = 'test' OR (page->>'title') = 'about'`. An access that is a function argument begins its own expression and needs none: `json_each(doc->'labels')`. A chain of two or more steps is always parenthesised, because 2.0 misreads the chain itself (`json/json_nested_access`).
+Anywhere else it is parenthesised: `'test' = (page->>'title')`, `age > 30 AND (page->>'title') = 'test'`, and both sides of `(page->>'title') = 'test' OR (page->>'title') = 'about'`. An access that is a function argument begins its own expression and needs none: `json_each(doc->'labels')`. A chain of two or more steps is always parenthesised, because 2.0 misreads the chain itself (`json/json_nested_access`), and that includes a chain that is a function argument: `json_each((product.metadata->'specs'->'finishes'))` (`json/json_dyn_nested_list_membership`).
 
 Parenthesising every access would also be correct. The rule keeps the bare form where the cases before v0.4.0 expect it, because that text is not wrong. PostgreSQL, MySQL and SQLite read all of these forms correctly, and need no parentheses.
 
@@ -278,6 +303,16 @@ A JSON value whose CEL type is a number, such as a value of a `map<string,int>` 
 | opensearch | `(x.k)` |
 
 Uncast, the text fails on PostgreSQL in arithmetic (`x->>'k' + 1` is `x->>('k' + 1)`) and against a column (`integer = text`), and on DuckDB and BigQuery in arithmetic. BigQuery has no `::` cast. See `json/json_int_comparison`, `json/json_int_arithmetic` and `json/json_int_compared_with_expression`.
+
+## JSON lists
+
+A list held in JSON is read the same way however its CEL type is known: as a `list<string>` value of a `map` variable (`doc.labels`), as a repeated JSON column (`product.tags`), or as a `dyn` value reached through a JSON column (`product.metadata.labels`, `product.metadata.specs.finishes`).
+
+- **Every step of the path is read as JSON**, the last one too: `->` on PostgreSQL and DuckDB, `->` with one path on MySQL, `json_extract` on SQLite, `JSON_QUERY` on BigQuery, `get_json_object` on Spark. Text from `->>` is not a list, and `= ANY(...)` or `UNNEST(...)` of it fails.
+- **Elements compared with a string are taken as text**, by membership (`json/json_list_membership`) and by a comprehension (`json/json_list_exists`), in the forms those cases give. That holds when the schema gives no element type (`json/json_array_untyped_membership`), because the value sought says what the elements are compared as. A JSON element taken as JSON and compared with a string fails on PostgreSQL and DuckDB, both of which read the string as JSON.
+- **Elements that are objects are JSON values**, and a field of the iteration variable is read from them as from a column. `has()` on a path under it is written as `has()` on a column (`json/json_has_nested_field`), with the iteration variable in place of the column: `jsonb_extract_path(i, 'sku', 'code') IS NOT NULL` over `jsonb_array_elements` (`json/json_array_objects_has_nested`). On MySQL the `JSON_TABLE` column is `JSON`, since a `TEXT` column is NULL for an object; on DuckDB the array is cast to `JSON[]`.
+
+On PostgreSQL the functions follow the column, as `json/json_has_field_json_column` does: `json_array_elements_text` and `json_array_elements` for a `json` column, and the `jsonb_` functions for a `jsonb` one; a `jsonb_` function does not take `json` ("function jsonb_array_elements_text(json) does not exist"). On a `json` column `has()` on a path is a chain of `->`, `p->'sku'->'code' IS NOT NULL`, since `json` has no `jsonb_extract_path` and no `?`. The cases whose ids end in `_json_column` check this.
 
 ## Lists on SQLite
 
