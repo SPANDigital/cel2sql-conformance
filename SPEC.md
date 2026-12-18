@@ -244,6 +244,24 @@ On Spark, `getSeconds` is `second(x)`, not `EXTRACT(SECOND FROM x)`: Spark's doc
 
 Without an argument the result is in UTC. With a zone name it is the local time in that zone. In the parameterized conversion the zone is a bound parameter and comes before the value it is compared with. SQLite has no time zone data, so an accessor with a zone must fail there with `unsupported-dialect-feature`.
 
+## `indexOf` with an offset
+
+`s.indexOf(sub, offset)` is the index of the first match of `sub` in `s` that starts at or after `offset`. A match that starts exactly at `offset` counts: `"Carol".indexOf("o", 3)` is 3. An offset at or beyond the end of the string gives -1, and a negative offset is an error (cel-go, `ext/README.md`, IndexOf: `'hello mellow'.indexOf('ello', 20)` is -1, `indexOf('ello', -1)` an error).
+
+The SQL searches the suffix of `s` from the offset on, with the form used without an offset, and adds the offset back to the position found:
+
+```sql
+CASE WHEN POSITION(sub IN SUBSTRING(s, offset + 1)) > 0
+  THEN POSITION(sub IN SUBSTRING(s, offset + 1)) + offset - 1
+  ELSE -1 END
+```
+
+`POSITION` is each dialect's own form, as without an offset (`INSTR(haystack, needle)` on SQLite, `STRPOS(haystack, needle)` on BigQuery). A literal offset is folded into the position, `SUBSTRING(s, 4)` for 3, and written as it is in the sum, `+ 3 - 1`. An offset that is not a literal is a `SUBSTRING` position like any other, so on PostgreSQL it is `CAST(offset AS INTEGER) + 1` (see [`SUBSTRING` arguments](#substring-arguments)); in the sum it is written as it stands, without the cast and without parentheses, since it is added. An offset beyond the end needs no test: `SUBSTRING` from past the end is the empty string on every engine, in which nothing is found.
+
+**A negative offset.** CEL rejects a negative offset to `indexOf` or `lastIndexOf` on every string, so a literal negative offset to either must fail conversion with `invalid-arguments`, on every dialect. Folded as usual it would give `SUBSTRING(s, 0)`, which runs and finds matches CEL never reports. An offset that is not a literal cannot be checked at conversion; a case with one keeps it from being negative on every row it selects (`strings/index_of_offset_expression`).
+
+The cases are those beginning `strings/index_of_offset` and `strings/index_of_negative_offset`. They do not cover an empty `sub`, for which CEL gives the offset, clamped to the length of the string.
+
 ## `lastIndexOf` with an offset
 
 `s.lastIndexOf(sub, offset)` is the index of the last match of `sub` in `s` that **starts** at or before `offset`. A match that starts exactly at `offset` counts, and may end after it: `"Carol".lastIndexOf("o", 3)` and `"Carol".lastIndexOf("ol", 3)` are both 3. An offset at or beyond the end of the string gives -1, even where the string holds a match, and a negative offset is an error (cel-go, `ext/README.md`, LastIndexOf: `'hello mellow'.lastIndexOf('ello', 20)` is -1, `lastIndexOf('ello', -1)` an error).
@@ -279,7 +297,7 @@ Before 2.0, DuckDB parses `->` and `->>` with lower precedence than whatever sta
 
 2.0.0 reads all of these correctly. A form right on every tested version parenthesises the access, so on DuckDB a single-step JSON access is written in parentheses when it is an operand of a comparison, except in two places where nothing can precede it:
 
-- the comparison is the whole condition and the access is its left operand: `page->>'title' = 'test'` (`basic/field_select`, `json/json_field_access`);
+- the comparison is the whole condition and the access is its left operand: `page->>'title' = 'test'` (`basic/field_select`, `json/json_field_access`). The `WHERE` of a comprehension's subquery is a whole condition in this sense: `... AS _t(v) WHERE v->>'color' = 'red'` (`json/json_dyn_list_objects_exists`);
 - the comparison is the whole of a parenthesised group, as the operand of `NOT` is: `NOT (page->>'title' = 'test')`.
 
 Anywhere else it is parenthesised: `'test' = (page->>'title')`, `age > 30 AND (page->>'title') = 'test'`, and both sides of `(page->>'title') = 'test' OR (page->>'title') = 'about'`. An access that is a function argument begins its own expression and needs none: `json_each(doc->'labels')`. A chain of two or more steps is always parenthesised, because 2.0 misreads the chain itself (`json/json_nested_access`), and that includes a chain that is a function argument: `json_each((product.metadata->'specs'->'finishes'))` (`json/json_dyn_nested_list_membership`).
@@ -310,7 +328,7 @@ A list held in JSON is read the same way however its CEL type is known: as a `li
 
 - **Every step of the path is read as JSON**, the last one too: `->` on PostgreSQL and DuckDB, `->` with one path on MySQL, `json_extract` on SQLite, `JSON_QUERY` on BigQuery, `get_json_object` on Spark. Text from `->>` is not a list, and `= ANY(...)` or `UNNEST(...)` of it fails.
 - **Elements compared with a string are taken as text**, by membership (`json/json_list_membership`) and by a comprehension (`json/json_list_exists`), in the forms those cases give. That holds when the schema gives no element type (`json/json_array_untyped_membership`), because the value sought says what the elements are compared as. A JSON element taken as JSON and compared with a string fails on PostgreSQL and DuckDB, both of which read the string as JSON.
-- **Elements that are objects are JSON values**, and a field of the iteration variable is read from them as from a column. `has()` on a path under it is written as `has()` on a column (`json/json_has_nested_field`), with the iteration variable in place of the column: `jsonb_extract_path(i, 'sku', 'code') IS NOT NULL` over `jsonb_array_elements` (`json/json_array_objects_has_nested`). On MySQL the `JSON_TABLE` column is `JSON`, since a `TEXT` column is NULL for an object; on DuckDB the array is cast to `JSON[]`.
+- **Elements that are objects are JSON values**, and a field of the iteration variable is read from them as from a column. `has()` on a path under it is written as `has()` on a column (`json/json_has_nested_field`), with the iteration variable in place of the column: `jsonb_extract_path(i, 'sku', 'code') IS NOT NULL` over `jsonb_array_elements` (`json/json_array_objects_has_nested`). On MySQL the `JSON_TABLE` column is `JSON`, since a `TEXT` column is NULL for an object; on DuckDB the array is cast to `JSON[]`. This holds however the list is reached: a `dyn` list under a JSON column, whose type says nothing of its elements, is read the same way as soon as a field of an element is read (`json/json_dyn_list_objects_exists`, `json/json_dyn_list_objects_has_nested`). The list itself is read as for elements taken as text: on MySQL `JSON_TABLE(x->>'$.k', ...)`, as in `json/json_dyn_list_exists`, which `JSON_TABLE` parses as JSON.
 
 On PostgreSQL the functions follow the column, as `json/json_has_field_json_column` does: `json_array_elements_text` and `json_array_elements` for a `json` column, and the `jsonb_` functions for a `jsonb` one; a `jsonb_` function does not take `json` ("function jsonb_array_elements_text(json) does not exist"). On a `json` column `has()` on a path is a chain of `->`, `p->'sku'->'code' IS NOT NULL`, since `json` has no `jsonb_extract_path` and no `?`. The cases whose ids end in `_json_column` check this.
 
