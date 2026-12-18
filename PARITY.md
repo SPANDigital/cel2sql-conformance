@@ -17,10 +17,10 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.3.0 | 891 | 0 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.3.0 | 740 | 26 | 0 | 125 | 83% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.3.0 | 711 | 20 | 35 | 125 | 80% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.3.0 | 664 | 20 | 82 | 125 | 75% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.4.0 | 866 | 25 | 0 | 0 | 97% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.4.0 | 714 | 52 | 0 | 125 | 80% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.4.0 | 694 | 37 | 35 | 125 | 78% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.4.0 | 649 | 35 | 82 | 125 | 73% |
 
 The suite has 133 cases and 891 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -30,12 +30,12 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 133 | 133 | 132 | 125 | 117 |
-| mysql | 124 | 124 | 117 | 113 | 105 |
-| sqlite | 115 | 115 | 106 | 102 | 95 |
-| duckdb | 131 | 131 | 128 | 124 | 116 |
-| bigquery | 133 | 133 | 129 | 124 | 116 |
-| spark | 130 | 130 | 128 | 123 | 115 |
+| postgresql | 133 | 132 | 129 | 125 | 117 |
+| mysql | 124 | 116 | 109 | 106 | 98 |
+| sqlite | 115 | 114 | 106 | 102 | 95 |
+| duckdb | 131 | 123 | 119 | 117 | 111 |
+| bigquery | 133 | 128 | 126 | 122 | 114 |
+| spark | 130 | 128 | 125 | 122 | 114 |
 | opensearch | 125 | 125 | - | - | - |
 
 ## Cases that do not pass everywhere
@@ -82,16 +82,22 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 | `json/json_nested_access` |  |  |  | no object-types |
 | `json/json_array_membership` |  |  |  | no object-types |
 | `json/json_has_field` |  |  |  | no object-types |
-| `json/json_field_access_right_of_and` |  |  |  | no object-types |
-| `json/json_field_access_in_or` |  |  |  | no object-types |
-| `json/json_field_access_right_of_equals` |  |  |  | no object-types |
+| `json/json_access_right_of_and` | duckdb | duckdb | duckdb | duckdb |
+| `json/json_access_in_or` | duckdb | duckdb | duckdb | duckdb |
+| `json/json_access_right_of_equals` | duckdb | duckdb | duckdb | duckdb |
+| `json/json_field_access_right_of_and` | duckdb | duckdb | duckdb | no object-types |
+| `json/json_field_access_in_or` | duckdb | duckdb | duckdb | no object-types |
+| `json/json_field_access_right_of_equals` | duckdb | duckdb | duckdb | no object-types |
+| `json/json_list_membership` | postgresql, mysql, sqlite, duckdb, bigquery, spark | postgresql, mysql, duckdb, bigquery |  | duckdb |
 
 ### operators
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
 | `operators/modulo` |  |  | postgresql, mysql, sqlite, duckdb, spark | postgresql, mysql, sqlite, duckdb, spark |
-| `operators/list_concat_in` |  | spark |  |  |
+| `operators/list_concat_in` | mysql | mysql, spark | mysql | mysql |
+| `operators/list_concat_literals_membership` | mysql | mysql, spark | mysql | mysql |
+| `operators/list_concat_columns_in` | mysql | postgresql, mysql, duckdb, bigquery, spark | mysql | mysql |
 
 ### parameterized
 
@@ -104,6 +110,15 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
 | `regex/function_style` |  |  |  | no matches-function |
+| `regex/case_insensitive_flag` | mysql, bigquery | mysql | mysql, bigquery | mysql, bigquery |
+| `regex/pattern_from_column` | mysql, duckdb, bigquery, spark | postgresql, mysql, duckdb, bigquery, spark | mysql, duckdb, bigquery, spark | mysql, duckdb, bigquery, spark |
+
+### strings
+
+| Case | Go | Python | Java | .NET |
+|---|---|---|---|---|
+| `strings/split_size` | mysql, bigquery | mysql | mysql | mysql |
+| `strings/split_literal_size` | mysql, bigquery | mysql | mysql | mysql |
 
 ### timestamps
 
@@ -118,13 +133,24 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 
 ## Gaps every implementation has
 
-None.
+Cases where all of them have a gap on the same dialect. These are the defects that were copied from one implementation to the next.
+
+- `json/json_access_right_of_and` on duckdb
+- `json/json_access_in_or` on duckdb
+- `json/json_access_right_of_equals` on duckdb
+- `operators/list_concat_in` on mysql
+- `operators/list_concat_literals_membership` on mysql
+- `operators/list_concat_columns_in` on mysql
+- `regex/case_insensitive_flag` on mysql
+- `regex/pattern_from_column` on mysql, duckdb, bigquery, spark
+- `strings/split_size` on mysql
+- `strings/split_literal_size` on mysql
 
 ## Why each gap exists
 
 Each implementation's `gaps.yaml` gives the SQL it produced or the error the database returned:
 
-- [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 0 cases
-- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 15 cases
-- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 11 cases
-- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 11 cases
+- [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 14 cases
+- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 32 cases
+- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 24 cases
+- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 22 cases
