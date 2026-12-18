@@ -18,8 +18,8 @@ An implementation's own test run fails on any failure that is not listed as a ga
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
 | [Go](https://github.com/SPANDigital/cel2sql) | v0.10.0 | 1456 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.9.0 | 1237 | 13 | 0 | 208 | 85% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.9.0 | 1205 | 10 | 35 | 208 | 83% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.10.0 | 1243 | 7 | 0 | 208 | 85% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.10.0 | 1205 | 10 | 35 | 208 | 83% |
 | [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.10.0 | 986 | 10 | 254 | 208 | 68% |
 
 The suite has 216 cases and 1458 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
@@ -30,12 +30,12 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 216 | 216 | 215 | 208 | 169 |
-| mysql | 206 | 206 | 205 | 199 | 160 |
-| sqlite | 199 | 199 | 197 | 193 | 155 |
-| duckdb | 214 | 214 | 211 | 207 | 168 |
-| bigquery | 209 | 207 | 204 | 199 | 167 |
-| spark | 206 | 206 | 205 | 199 | 167 |
+| postgresql | 216 | 216 | 216 | 208 | 169 |
+| mysql | 206 | 206 | 206 | 199 | 160 |
+| sqlite | 199 | 199 | 198 | 193 | 155 |
+| duckdb | 214 | 214 | 212 | 207 | 168 |
+| bigquery | 209 | 207 | 205 | 199 | 167 |
+| spark | 206 | 206 | 206 | 199 | 167 |
 | opensearch | 208 | 208 | - | - | - |
 
 ## Cases that do not pass everywhere
@@ -106,12 +106,6 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 |---|---|---|---|---|
 | `operators/modulo` |  |  | postgresql, mysql, sqlite, duckdb, spark | postgresql, mysql, sqlite, duckdb, spark |
 
-### parameterized
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `parameterized/double_equality` |  | postgresql, mysql, sqlite, duckdb, bigquery, spark |  |  |
-
 ### regex
 
 | Case | Go | Python | Java | .NET |
@@ -145,6 +139,6 @@ None.
 Each implementation's `gaps.yaml` gives the SQL it produced or the error the database returned:
 
 - [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 2 cases
-- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 7 cases
+- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 6 cases
 - [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 6 cases
 - [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 6 cases
