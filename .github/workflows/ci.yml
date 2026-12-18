@@ -32,6 +32,11 @@ jobs:
       - name: Validate the suite
         run: go run ./cmd/conformance validate
 
+      # The website, without fetching the implementations' gaps.yaml, so the
+      # check does not depend on GitHub being reachable.
+      - name: Build the website
+        run: go run ./cmd/conformance site -offline -out "$RUNNER_TEMP/site"
+
   # The suite checked against itself: on each engine, the SQL text a case
   # expects must select the rows the same case expects. This is what stops a
   # wrong expectation from being copied into four implementations.

@@ -8,6 +8,10 @@
 //	conformance selfcheck <engine>   print a SQL script that runs every case
 //	                                 with `rows` on that engine
 //	conformance expected <engine>    print what that script must output
+//	conformance site [-out dir] [-offline]
+//	                       write the static website to dir (default _site in
+//	                       the suite root); -offline does not fetch the
+//	                       implementations' gaps.yaml
 //
 // validate also fails when fmt or ddl would change a file, so CI catches a
 // hand edit that was not followed by either command.
@@ -27,12 +31,21 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || len(os.Args) > 3 {
+	if len(os.Args) < 2 {
 		usage()
 	}
 	root, err := findRoot()
 	if err != nil {
 		fatal(err)
+	}
+	if os.Args[1] == "site" {
+		if err := siteCommand(root, os.Args[2:]); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	if len(os.Args) > 3 {
+		usage()
 	}
 	switch os.Args[1] {
 	case "validate":
@@ -72,7 +85,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: conformance validate|fmt|ddl|parity|selfcheck <engine>|expected <engine>")
+	fmt.Fprintln(os.Stderr, "usage: conformance validate|fmt|ddl|parity|selfcheck <engine>|expected <engine>|site [-out dir] [-offline]")
 	os.Exit(2)
 }
 
@@ -121,12 +134,15 @@ var (
 
 type testCase struct {
 	ID          string            `yaml:"id"`
+	Note        string            `yaml:"note"`
+	CEL         string            `yaml:"cel"`
 	Env         string            `yaml:"env"`
 	Requires    []string          `yaml:"requires"`
 	SQL         map[string]string `yaml:"sql"`
 	Unsupported map[string]string `yaml:"unsupported"`
 	Params      *struct {
-		SQL map[string]string `yaml:"sql"`
+		SQL    map[string]string `yaml:"sql"`
+		Values []yaml.Node       `yaml:"values"`
 	} `yaml:"params"`
 	Error *struct {
 		Kind     string   `yaml:"kind"`

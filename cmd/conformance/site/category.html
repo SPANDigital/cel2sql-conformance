@@ -1,0 +1,23 @@
+{{template "header" .}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="../cases.html">Cases</a> / {{.Group.Name}}</nav>
+<h1>{{.Group.Name}}</h1>
+<p class="meta">{{len .Group.Cases}} cases · <a href="{{.Group.YAMLURL}}">cases/{{.Group.Name}}.yaml</a></p>
+<details class="contents">
+  <summary>Cases in this category</summary>
+  <ul>
+  {{- range .Group.Cases}}
+    <li><a href="{{.Anchor}}">{{.ID}}</a></li>
+  {{- end}}
+  </ul>
+</details>
+<nav class="other-groups" aria-label="Categories">
+  <ul>
+  {{- range .Site.Groups}}
+    <li><a href="{{$.Root}}{{.File}}"{{if eq .Name $.Group.Name}} aria-current="page"{{end}}>{{.Name}}</a></li>
+  {{- end}}
+  </ul>
+</nav>
+{{- range .Group.Cases}}
+{{template "case" .}}
+{{- end}}
+{{template "footer" .}}

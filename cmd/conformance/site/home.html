@@ -1,0 +1,28 @@
+{{template "header" .}}
+<section class="hero">
+  <h1>cel2sql conformance suite</h1>
+  <p class="lead">Test cases shared by every implementation of cel2sql, the library that turns a <a href="https://cel.dev">CEL</a> expression into a SQL condition.</p>
+  <p class="meta">Suite version <strong>{{.Site.Version}}</strong> · {{.Site.CaseCount}} cases · {{.Site.UnitCount}} units · generated {{.Site.Generated}}</p>
+  <p class="actions"><a class="button" href="cases.html">Browse all cases</a> <a class="button secondary" href="parity.html">Parity</a> <a class="button secondary" href="spec.html">Specification</a></p>
+</section>
+
+<section>
+  <h2 id="implementations">Implementations</h2>
+  <p>A unit is one case on one dialect. <a href="parity.html">Parity</a> shows the counts by dialect and every case that does not pass everywhere.</p>
+  {{template "summary-table" .}}
+</section>
+
+<section>
+  <h2 id="categories">Categories</h2>
+  <ul class="categories">
+  {{- range .Site.Groups}}
+    <li><a href="{{.File}}">{{.Name}}</a> <span class="muted">{{len .Cases}} cases</span></li>
+  {{- end}}
+  </ul>
+</section>
+
+<section class="prose">
+  <h2 id="about">About the suite</h2>
+  {{.HTML}}
+</section>
+{{template "footer" .}}

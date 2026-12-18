@@ -1,0 +1,15 @@
+{{template "header" .}}
+<div class="with-toc">
+  <nav class="toc" aria-labelledby="toc-title">
+    <h2 id="toc-title">Contents</h2>
+    <ul>
+    {{- range .TOC}}
+      <li class="toc-{{.Level}}"><a href="{{.Anchor}}">{{.Text}}</a></li>
+    {{- end}}
+    </ul>
+  </nav>
+  <div class="prose">
+    {{.HTML}}
+  </div>
+</div>
+{{template "footer" .}}
