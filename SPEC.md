@@ -261,6 +261,32 @@ Anywhere else it is parenthesised: `'test' = (page->>'title')`, `age > 30 AND (p
 
 Parenthesising every access would also be correct. The rule keeps the bare form where the cases before v0.4.0 expect it, because that text is not wrong. PostgreSQL, MySQL and SQLite read all of these forms correctly, and need no parentheses.
 
+A comprehension over a JSON array on DuckDB casts the array to `VARCHAR[]` and unnests it as a native list: `UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(l)`. The cast gives each element as text without its quotes, on every tested version. `json_each(x) AS l` names the row, a struct, so `l = 'x'` fails, and `UNNEST(doc->>'labels')` fails because `->>` gives text (`json/json_list_exists`, `json/json_array_exists`).
+
+## JSON numbers
+
+A JSON value whose CEL type is a number, such as a value of a `map<string,int>` variable, is extracted as text and must be made a number before SQL uses it. It is written the same way wherever it appears, whether it is compared with a literal, compared with another expression, or an operand of arithmetic:
+
+| Dialect | Form |
+|---|---|
+| postgresql | `(x->>'k')::numeric` |
+| mysql | `(x->>'$.k') + 0` |
+| sqlite | `(json_extract(x, '$.k')) + 0` |
+| duckdb | `(x->>'k')::DOUBLE` |
+| bigquery | `CAST(JSON_VALUE(x, '$.k') AS FLOAT64)` |
+| spark | `(get_json_object(x, '$.k')) + 0` |
+| opensearch | `(x.k)` |
+
+Uncast, the text fails on PostgreSQL in arithmetic (`x->>'k' + 1` is `x->>('k' + 1)`) and against a column (`integer = text`), and on DuckDB and BigQuery in arithmetic. BigQuery has no `::` cast. See `json/json_int_comparison`, `json/json_int_arithmetic` and `json/json_int_compared_with_expression`.
+
+## Lists on SQLite
+
+SQLite has no array type; a list is JSON text. It also has no function that joins two JSON arrays, and `||` joins their text: `json_array(1) || json_array(2, 3)` is `[1][2,3]`, which is not JSON. So on SQLite the concatenation of two lists, `a + b`, must fail with `unsupported-dialect-feature` (`operators/list_concat_in`, `operators/list_concat_literals_membership`, `operators/list_concat_columns_in`). Before v0.5.0 these cases did not assert SQLite.
+
+## Limits
+
+By default a port converts at most three comprehensions nested inside each other. Each level is a correlated subquery. With four or more, conversion must fail with `limit-exceeded` on every dialect (`comprehensions/nesting_at_limit`, `comprehensions/nesting_over_limit`). A port may let its caller change the limit; the cases use the default.
+
 ## Tested engines
 
 The suite checks itself: continuous integration runs the SQL text of every case with `rows` on each engine below, and compares the result with the ids of the same case.
@@ -282,6 +308,7 @@ What the fixtures assume, and a port's SQL may too:
 
 - **Time zone.** The session is UTC, and a MySQL `DATETIME` or SQLite text timestamp holds UTC.
 - **String comparison is exact.** CEL compares strings character by character. MySQL's default collation ignores case and accents, so the fixtures declare every MySQL string column `utf8mb4_0900_as_cs`. With the default collation `name = 'a'`, `LIKE` and `REGEXP` would also match `A`, and no SQL that cel2sql could reasonably emit prevents it. The converse holds too: a pattern with `(?i)` ignores case only if the SQL says so, so on MySQL it is `REGEXP_LIKE(x, pattern, 'i')` (`regex/case_insensitive_flag`).
+- **MySQL collation of JSON_TABLE columns.** A column that `JSON_TABLE` returns has the connection's default collation, not the fixtures' `utf8mb4_0900_as_cs`. Comparing one with a string column of the fixtures fails on 8.0 and 8.4 ("Illegal mix of collations"). The cases where an element of a list meets a string column (`comprehensions/all_literal_list_string_column`, `comprehensions/exists_starts_with_element`) therefore except MySQL from their rows; with the default collation on both sides their expected text selects the right rows.
 - **MySQL time zone conversion.** A timestamp accessor with a zone is written `CONVERT_TZ(x, '+00:00', zone)` on MySQL. That is right only because the column holds UTC, and it needs the time zone tables to resolve a zone name. The official container image loads them; a server without them returns NULL, so the condition selects nothing.
 
 Known differences from CEL that the suite records and does not hide:
