@@ -17,12 +17,12 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.7.0 | 1316 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.7.0 | 1117 | 13 | 0 | 188 | 85% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.7.0 | 1085 | 10 | 35 | 188 | 82% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.7.0 | 932 | 10 | 188 | 188 | 71% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.7.0 | 1372 | 2 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.7.0 | 1165 | 13 | 0 | 196 | 85% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.7.0 | 1133 | 10 | 35 | 196 | 82% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.7.0 | 932 | 10 | 236 | 196 | 68% |
 
-The suite has 196 cases and 1318 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
+The suite has 204 cases and 1374 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
 ## By dialect
 
@@ -30,13 +30,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 196 | 196 | 195 | 188 | 160 |
-| mysql | 186 | 186 | 185 | 179 | 151 |
-| sqlite | 179 | 179 | 177 | 173 | 146 |
-| duckdb | 194 | 194 | 191 | 187 | 159 |
-| bigquery | 189 | 187 | 184 | 179 | 158 |
-| spark | 186 | 186 | 185 | 179 | 158 |
-| opensearch | 188 | 188 | - | - | - |
+| postgresql | 204 | 204 | 203 | 196 | 160 |
+| mysql | 194 | 194 | 193 | 187 | 151 |
+| sqlite | 187 | 187 | 185 | 181 | 146 |
+| duckdb | 202 | 202 | 199 | 195 | 159 |
+| bigquery | 197 | 195 | 192 | 187 | 158 |
+| spark | 194 | 194 | 193 | 187 | 158 |
+| opensearch | 196 | 196 | - | - | - |
 
 ## Cases that do not pass everywhere
 
@@ -88,6 +88,14 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 | `json/json_array_untyped_membership` |  |  |  | no object-types |
 | `json/json_array_untyped_membership_json_column` |  |  |  | no object-types |
 | `json/json_array_untyped_exists` |  |  |  | no object-types |
+| `json/json_array_objects_number_comparison` |  |  |  | no object-types |
+| `json/json_array_objects_number_comparison_json_column` |  |  |  | no object-types |
+| `json/json_array_objects_number_arithmetic` |  |  |  | no object-types |
+| `json/json_array_objects_number_arithmetic_json_column` |  |  |  | no object-types |
+| `json/json_dyn_list_objects_number_comparison` |  |  |  | no object-types |
+| `json/json_dyn_list_objects_number_comparison_json_column` |  |  |  | no object-types |
+| `json/json_dyn_list_objects_number_arithmetic` |  |  |  | no object-types |
+| `json/json_dyn_list_objects_number_arithmetic_json_column` |  |  |  | no object-types |
 
 ### operators
 
