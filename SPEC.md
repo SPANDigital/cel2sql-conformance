@@ -306,6 +306,19 @@ Parenthesising every access would also be correct. The rule keeps the bare form 
 
 A comprehension over a JSON array on DuckDB casts the array to `VARCHAR[]` and unnests it as a native list: `UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(l)`. The cast gives each element as text without its quotes, on every tested version. `json_each(x) AS l` names the row, a struct, so `l = 'x'` fails, and `UNNEST(doc->>'labels')` fails because `->>` gives text (`json/json_list_exists`, `json/json_array_exists`).
 
+## Double literals
+
+A CEL double literal is written in SQL with a decimal point or an exponent, so that every engine reads it as a fraction and not as an integer. A whole number keeps its point: `2.0` is `2.0`, `-1.0` is `-1.0`, never `2` or `-1`. Otherwise the shortest form that reads back as the same double is used, as before: `50000.50` is `50000.5` (`parameterized/double_equality`).
+
+Written as an integer, the literal changes the result wherever the other operand is an integer in SQL:
+
+- **Integer division.** On PostgreSQL and SQLite, `/` between two integers truncates toward zero: `7 / 4` is 1 and `-3 / 2` is -1, where `7.0 / 4.0` is 1.75 and `-3.0 / 2.0` is -1.5. On SQLite a JSON number that is a whole number is an integer, whatever its CEL type, so `((json_extract(x, '$.k')) + 0) / 2` truncates too. MySQL's `/` and DuckDB's `/` (1.4.5, 1.5.6 and 2.0.0) give a fraction for two integers, so on those two engines either text selects the same rows.
+- **Overflow.** On PostgreSQL and DuckDB a literal such as `100000` is a 32-bit integer, and `100000 * 100000` fails ("integer out of range"; "Overflow in multiplication of INT32").
+
+A column of type `double` is a floating-point column on every engine, and dividing it by `2` gives a fraction, but the rule does not depend on what the other operand is: no case expects `2` for a double literal. In CEL a double cannot be divided by or multiplied with an int, so `age / 2.0` fails to compile; the cases divide a double column, a JSON number, or another literal. A bound parameter carries its own type and is unaffected, provided the port binds a double as a floating-point value: a whole-number double bound as an integer divides as an integer on SQLite.
+
+See `operators/double_literal_whole_number_division`, `operators/double_literal_whole_number_product`, `json/json_number_divided_by_whole_double` and `json/json_array_objects_number_divided_by_whole_double`. Where a literal of large or small magnitude uses an exponent (`1e+06` or `1000000.0`) is not yet fixed by any case.
+
 ## JSON numbers
 
 A JSON value whose CEL type is a number, such as a value of a `map<string,int>` variable, is extracted as text and must be made a number before SQL uses it. It is written the same way wherever it appears, whether it is compared with a literal, compared with another expression, or an operand of arithmetic:
