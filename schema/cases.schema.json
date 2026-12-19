@@ -116,7 +116,7 @@
             "except": {
               "description": "Engines on which the result is not asserted, each with the reason.",
               "type": "object",
-              "propertyNames": { "enum": ["postgresql", "mysql", "sqlite", "duckdb"] },
+              "propertyNames": { "enum": ["postgresql", "mysql", "sqlite", "duckdb", "opensearch"] },
               "additionalProperties": { "type": "string", "minLength": 1 }
             }
           }

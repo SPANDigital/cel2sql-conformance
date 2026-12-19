@@ -335,3 +335,6 @@
   rows:
     dataset: people
     ids: [4]
+    except:
+      opensearch: |-
+        REGEXP in the SQL plugin matches the whole string (Java Pattern.matches), and CEL's matches() any part of it, so ^x\\' OR matches nothing. (name REGEXP '[\\s\\S]*(?:^x\\\\'' OR)[\\s\\S]*') = 1 selects the expected rows.

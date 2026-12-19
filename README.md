@@ -55,6 +55,7 @@ cases/                 the test cases, one file per group
 environments.yaml      the CEL variables a case can use
 fixtures/datasets.yaml the tables execution checks run against
 fixtures/ddl/          the same tables as SQL, generated per engine
+fixtures/opensearch/   the same tables as OpenSearch indices, generated
 schema/                JSON Schema for the case files
 ports.yaml             the implementations measured in PARITY.md
 PARITY.md              generated: what each implementation passes
@@ -73,7 +74,7 @@ The runner fails on any failure that is not listed, and on any listed case that 
 
 ```
 go run ./cmd/conformance fmt        # rewrite case files in canonical style
-go run ./cmd/conformance ddl        # regenerate fixtures/ddl/ after editing datasets.yaml
+go run ./cmd/conformance ddl        # regenerate fixtures/ddl/ and fixtures/opensearch/ after editing datasets.yaml
 go run ./cmd/conformance validate   # what CI runs
 go run ./cmd/conformance parity     # regenerate PARITY.md (reads GitHub)
 ```
@@ -86,11 +87,12 @@ go run ./cmd/conformance parity     # regenerate PARITY.md (reads GitHub)
 
 ## The suite checks itself
 
-For every case with `rows`, CI runs the SQL text the case expects on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, and DuckDB 1.4, 1.5 and 2.0, and compares the result with the rows the same case expects:
+For every case with `rows`, CI runs the SQL text the case expects on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4, 1.5 and 2.0, and OpenSearch 3.5, and compares the result with the rows the same case expects:
 
 ```
 go run ./cmd/conformance selfcheck mysql   # a SQL script to run after fixtures/ddl/mysql.sql
 go run ./cmd/conformance expected mysql    # what that script must print
+go run ./cmd/conformance opensearch http://localhost:9200   # load fixtures/opensearch, run, print the same lines
 ```
 
 So an expectation cannot enter the suite unless it runs and returns the right rows. While the first cases were being written this found two defects in the Go library's own expected output:

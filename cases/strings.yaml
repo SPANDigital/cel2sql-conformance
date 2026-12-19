@@ -23,6 +23,8 @@
     ids: [10, 11, 12, 15, 21]
     except:
       sqlite: LIKE ignores the case of ASCII letters on SQLite unless PRAGMA case_sensitive_like is on, so row 1, Alice, is selected too. No implementation emits a case-sensitive form yet.
+      opensearch: |-
+        LIKE ignores case in the SQL plugin, so row 1, Alice, is selected too. LOCATE('a', name) = 1 selects the expected rows.
 
 - id: strings/ends_with
   cel: |-
@@ -107,6 +109,8 @@
   rows:
     dataset: people
     ids: [2, 5, 6, 10, 22]
+    except:
+      opensearch: LENGTH counts UTF-8 bytes in the SQL plugin, so row 22 (zoë, 4 bytes) is not selected. The plugin has no CHAR_LENGTH; no SQL that counts characters is known.
 
 - id: strings/size_bytes_comparison
   note: |-
@@ -402,6 +406,9 @@
   rows:
     dataset: people
     ids: [17, 20, 21]
+    except:
+      opensearch: |-
+        SUBSTRING takes an INTEGER start and age is a LONG ("substring function expected {[STRING,INTEGER],[STRING,INTEGER,INTEGER]}, but got [STRING,LONG]"). Casting the start to INT, and the ELSE -1 to LONG so that the CASE branches agree, selects the expected rows: CASE WHEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 + 1 AS INT))) > 0 THEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 + 1 AS INT))) + age - 30 - 1 ELSE CAST(-1 AS LONG) END > 4.
 
 - id: strings/index_of_negative_offset
   note: |-
@@ -493,6 +500,8 @@
   rows:
     dataset: people
     ids: [2, 14, 22]
+    except:
+      opensearch: LENGTH counts UTF-8 bytes in the SQL plugin while POSITION counts characters, so row 22 (zoë) gives 2, not 1. The plugin has no CHAR_LENGTH; no SQL is known.
 
 - id: strings/last_index_of_offset_at_match
   note: |-

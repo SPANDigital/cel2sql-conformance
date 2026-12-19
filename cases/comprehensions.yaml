@@ -44,6 +44,9 @@
   rows:
     dataset: people
     ids: [15]
+    except:
+      opensearch: |-
+        A list of scalars is a multi-valued field in OpenSearch, not a nested one, so the SQL plugin cannot run EXISTS over it ("Unsupported subquery"; with a table alias, "failed to find nested object"). string_list = 'good' selects the expected rows: equality on a multi-valued field matches any value.
 
 - id: comprehensions/exists_one
   cel: |-
@@ -192,6 +195,9 @@
   rows:
     dataset: people
     ids: [1]
+    except:
+      opensearch: |-
+        A list of scalars is a multi-valued field in OpenSearch, not a nested one, so the SQL plugin cannot run EXISTS over it ("Unsupported subquery"; with a table alias, "failed to find nested object"). A comparison with another column runs as a script, which sees one value of a multi-valued field, so no SQL is known that tests every element.
 
 - id: comprehensions/exists_literal_list
   note: exists() over a literal list, compared with a column of the row. Rows 2 and 3 are 17 and 45.
@@ -209,6 +215,8 @@
   rows:
     dataset: people
     ids: [2, 3]
+    except:
+      opensearch: 'The SQL plugin has no FROM over a literal list (legacy engine: unsupported expression in from class SQLJoinTableSource). age IN (17, 45) selects the expected rows.'
 
 - id: comprehensions/exists_one_literal_list
   note: exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30.
@@ -284,6 +292,8 @@
     except:
       mysql: |-
         Comparing name with a JSON_TABLE column fails on the fixtures' collation ("Illegal mix of collations"), as in comprehensions/all_literal_list_string_column. With the default collation on both sides the expected text selects row 1 and not row 19.
+      opensearch: |-
+        The SQL plugin has no FROM over a literal list (unsupported expression in from class SQLJoinTableSource), and no || operator (use CONCAT). name LIKE '5\\_%' OR name LIKE 'Al%' selects the expected rows.
 
 - id: comprehensions/map_then_exists
   note: |-
@@ -352,6 +362,9 @@
   rows:
     dataset: people
     ids: [1, 15]
+    except:
+      opensearch: |-
+        A list of scalars is a multi-valued field in OpenSearch, not a nested one, so the SQL plugin cannot run EXISTS over it ("Unsupported subquery"; with a table alias, "failed to find nested object"). The legacy engine also allows one EXISTS only ("Only one EXISTS or IN is supported"). No SQL is known.
 
 - id: comprehensions/nesting_at_limit
   note: |-
@@ -370,6 +383,9 @@
   rows:
     dataset: people
     ids: [1, 15]
+    except:
+      opensearch: |-
+        A list of scalars is a multi-valued field in OpenSearch, not a nested one, so the SQL plugin cannot run EXISTS over it ("Unsupported subquery"; with a table alias, "failed to find nested object"). The legacy engine also allows one EXISTS only ("Only one EXISTS or IN is supported"). No SQL is known.
 
 - id: comprehensions/nesting_over_limit
   note: |-
@@ -403,3 +419,6 @@
   rows:
     dataset: people
     ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    except:
+      opensearch: |-
+        A list of scalars is a multi-valued field in OpenSearch, not a nested one, so the SQL plugin cannot run EXISTS over it ("Unsupported subquery"; with a table alias, "failed to find nested object"). NOT string_list = 'a' selects the expected rows.
