@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -128,7 +131,38 @@ func TestSelfcheckOpenSearch(t *testing.T) {
 	if params == 0 {
 		t.Error("no parameterized request")
 	}
-	if strings.Contains(expected, "strings/starts_with=") {
-		t.Error("strings/starts_with excepts opensearch and must not be run")
+	// It excepts MySQL from its rows, and not OpenSearch.
+	if !strings.Contains(expected, "comprehensions/exists_starts_with_element=") {
+		t.Error("comprehensions/exists_starts_with_element is not run on OpenSearch")
+	}
+}
+
+// The current engine explains a query with its plan under "root"; the legacy
+// engine with the search request it would send.
+func TestOnCurrentEngine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_plugins/_sql/_explain" {
+			http.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "IS TRUE") {
+			io.WriteString(w, `{"from":0,"size":200,"query":{"bool":{}}}`)
+			return
+		}
+		io.WriteString(w, `{"root":{"name":"ProjectOperator","children":[]}}`)
+	}))
+	defer srv.Close()
+	for query, want := range map[string]bool{
+		"SELECT id FROM people AS people WHERE active = true":  true,
+		"SELECT id FROM people AS people WHERE active IS TRUE": false,
+	} {
+		got, err := onCurrentEngine(srv.Client(), srv.URL, osCheck{Query: query})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: on the current engine %v, want %v", query, got, want)
+		}
 	}
 }

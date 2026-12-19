@@ -141,7 +141,7 @@ For each engine the port implements that is listed under `sql`, and not under `r
 2. Run `SELECT id FROM <dataset> WHERE <sql>`, where `<sql>` is the SQL **the port generated**, not the text in the suite.
 3. Compare the returned ids with `rows.ids` as sets.
 
-On OpenSearch there is no DDL. Instead, for each dataset, the runner deletes the index of that name if there is one, creates it with `PUT /<dataset>` and the body in `fixtures/opensearch/<dataset>.json`, and loads it with `POST /_bulk?refresh=true` and the body in `fixtures/opensearch/<dataset>.ndjson`. It runs `SELECT id FROM <dataset> AS <dataset> WHERE <sql>` through the SQL plugin (`POST /_plugins/_sql`), with the parameters of the parameterized SQL in the request's `parameters` array (`{"type": "string" | "long" | "double" | "boolean", "value": ...}`). The alias is needed: the plugin's current engine resolves a qualifier such as `product` in `product.price` only when it is an alias, and without one the query falls back to the plugin's legacy engine. See [Tested engines](#tested-engines) for what the mapping assumes.
+On OpenSearch there is no DDL. Instead, for each dataset, the runner deletes the index of that name if there is one, creates it with `PUT /<dataset>` and the body in `fixtures/opensearch/<dataset>.json`, and loads it with `POST /_bulk?refresh=true` and the body in `fixtures/opensearch/<dataset>.ndjson`. It runs `SELECT id FROM <dataset> AS <dataset> WHERE <sql>` through the SQL plugin (`POST /_plugins/_sql`), with the parameters of the parameterized SQL in the request's `parameters` array (`{"type": "string" | "long" | "double" | "boolean", "value": ...}`). The alias is needed: the plugin's current engine resolves a qualifier such as `product` in `product.price` only when it is an alias, and without one the query falls back to the plugin's legacy engine. The expected text runs on the current engine (see [OpenSearch](#opensearch)); a runner may check that its port's SQL does too. See [Tested engines](#tested-engines) for what the mapping assumes.
 
 The fixture SQL drops and recreates each table it defines and touches nothing else. So a runner may load it into a database that holds other tables, and may load it more than once.
 
@@ -385,9 +385,117 @@ On PostgreSQL the functions follow the column, as `json/json_has_field_json_colu
 
 SQLite has no array type; a list is JSON text. It also has no function that joins two JSON arrays, and `||` joins their text: `json_array(1) || json_array(2, 3)` is `[1][2,3]`, which is not JSON. So on SQLite the concatenation of two lists, `a + b`, must fail with `unsupported-dialect-feature` (`operators/list_concat_in`, `operators/list_concat_literals_membership`, `operators/list_concat_columns_in`). Before v0.5.0 these cases did not assert SQLite.
 
+## OpenSearch
+
+The SQL plugin of OpenSearch differs from the other engines in ways that decide the expected text. Each rule below was settled by running the forms on OpenSearch 3.5.0 with the fixtures; quoted errors are the plugin's. Where a CEL expression has no form that selects the rows CEL selects, conversion must fail with `unsupported-dialect-feature`, as list concatenation does on SQLite. Before v0.11.0 the cases recorded these differences in `rows.except`; from v0.11.0 none does.
+
+**The current engine.** The plugin has a current engine, and falls back to a legacy engine for a query the current engine cannot plan. The expected text runs on the current engine. `conformance opensearch` asks the plugin to explain each query (`POST /_plugins/_sql/_explain`), whose answer from the current engine has its plan under `root`, and prints `LEGACY ENGINE` before the ids of any other. `IS TRUE`, `IS NOT TRUE`, `IS FALSE`, `nested(path, condition)` and `EXISTS (SELECT * FROM parent.field AS x WHERE ...)` run on the legacy engine only, which fails on some of them: `CAST(0 AS BOOLEAN) IS FALSE` gives "SQLIntegerExpr cannot be cast to SQLIdentifierExpr".
+
+### Negation
+
+`NOT c` is a `must_not` query: it selects every document that `c` does not match, including one whose field is missing or null. It means `c IS NOT TRUE`, where SQL's `NOT` gives NULL for a NULL operand and selects nothing: `NOT page.title = 'test'` selects every row but row 17, those with no title too, and `NOT adult = true` selects row 24, whose `adult` is NULL. A comparison does not select a missing field: `page.title != 'test'` selects rows 1 and 3 only.
+
+So where the other dialects write `NOT c`, OpenSearch pushes the negation down to the leaves of `c`:
+
+- `NOT (a AND b)` is `NOT a OR NOT b`, `NOT (a OR b)` is `NOT a AND NOT b`, and `NOT NOT a` is `a`, each `NOT` then pushed further. A disjunction that is an operand of `AND` is written in parentheses.
+- A comparison takes the inverse operator: `=` and `!=`, `<` and `>=`, `>` and `<=` (`json/json_access_negated`: `page.title != 'test'`). So does a function compared with a value: a function of a missing field is NULL, which no comparison selects. `LOCATE('o', page.title) != 1` selects rows 1, 3 and 17, and `(page.title REGEXP p) = 1` negated is `(page.title REGEXP p) != 1`.
+- `x IN (a, b)` is `x != a AND x != b`: `NOT IN` is a `must_not` and selects a missing `x`.
+- `x IS NULL` and `x IS NOT NULL` are each other's negation.
+- A boolean column `b`, and the comparisons with `true` and `false`, are negated as in [Booleans](#booleans).
+- `exists()` over a list of scalars keeps the `NOT`, in front of its comparison: `NOT string_list = 'a'` (`comprehensions/exists_negated`). A document with no values has an empty list, whose `exists()` is false in CEL, and the `must_not` selects it.
+- Any other operand of `!` fails with `unsupported-dialect-feature`.
+
+### Booleans
+
+| Other dialects | OpenSearch |
+|---|---|
+| `x IS TRUE` | `x = true` |
+| `x IS FALSE` | `x = false` |
+| `x IS NOT TRUE` | `NOT x = true` |
+| `x IS NOT FALSE` | `NOT x = false` |
+| `NOT x`, `x` a boolean column | `x = false` |
+
+`IS TRUE`, `IS NOT TRUE` and `IS FALSE` run on the legacy engine only (`casts/cast_bool` fails there). `NOT x = true` is the one place the `must_not` of `NOT` is wanted: like `IS NOT TRUE` it selects a NULL `x` (`basic/is_not_true` selects row 24), and the legacy engine runs `IS NOT TRUE` as that same `must_not` query. `NOT adult` must not select row 24 (`basic/not`), and `adult = false` does not. Under a negation, `IS TRUE` and `IS NOT TRUE` are each other's negation, and so are `IS FALSE` and `IS NOT FALSE`. See `parameterized/boolean_true_inline` and `casts/cast_bool`.
+
+### Comprehensions
+
+`EXISTS (SELECT * FROM parent.field AS x WHERE ...)` runs only on the legacy engine, which rejects it over a multi-valued field ("Unsupported subquery"; with a table alias, "failed to find nested object"), when the qualifier is the index name or its alias ("Unsupported place to use nested field under parent: product"), and over a nested field inside an object ("nested object under path [metadata] is not of nested type"). The plugin has no `FROM` over a literal list. Only `exists()` is translated, in the three shapes below. `all()`, `exists_one()`, `map()`, `filter()`, a comprehension inside another, and `exists()` of any other shape fail with `unsupported-dialect-feature`.
+
+**Over a list of scalars.** A list of scalars, as a `list<T>` column or a list in JSON, is a multi-valued field. A comparison of a multi-valued field with a constant matches a document if any value matches, which is what `exists()` means. So an `exists()` whose predicate is one comparison of the element with a constant, by `==`, `<`, `<=`, `>` or `>=`, is that comparison with the field in place of the element: `string_list.exists(x, x == "good")` is `string_list = 'good'` (`comprehensions/exists`, `json/json_list_exists`, `json/json_dyn_list_exists`, `json/json_array_untyped_exists`). The field is written on the left, and a CEL comparison with the element on the right is mirrored (`5 < x` is `x > 5`): with the constant on the left the comparison runs as a script, which sees one value of the field, the smallest, and `'good' = string_list` selects nothing. Every other predicate fails:
+
+- `!=` runs as a script: `string_list != 'a'` does not select row 1, `['a', 'b']`.
+- A predicate that uses a column or another variable runs as a script: `scores > 86 + 0 * age` selects nothing, where `scores > 86` selects row 1, `[90, 85]` (`comprehensions/exists_outer_column`). A comprehension inside another is such a predicate (`comprehensions/nested_exists`, `comprehensions/nesting_at_limit`).
+- Two comparisons joined by `&&` may each match a different value: `scores > 86 AND scores < 89` selects row 1.
+- `startsWith()` and the other string functions: `LIKE` ignores case, and `LOCATE` runs as a script (`json/json_array_exists`).
+
+**Over a literal list.** `exists()` is the `OR` of the predicate with each element in place of the iteration variable, in parentheses: `[17, 45].exists(a, a == age)` is `(17 = age OR 45 = age)`, and `["5_", "Al"].exists(p, name.startsWith(p))` is `(LOCATE('5_', name) = 1 OR LOCATE('Al', name) = 1)` (`comprehensions/exists_literal_list`, `comprehensions/exists_starts_with_element`). Each element is a literal there, so the predicate is translated as any condition is, and fails if that does.
+
+**Over a list of objects.** A JSON list of objects is a `nested` field (see [Tested engines](#tested-engines)). An `exists()` whose predicate is one comparison of a field of the element with a constant, by `==`, `<`, `<=`, `>` or `>=`, is that comparison of `nested(<list>.<field>, <list>)`, written on the left: `product.items.exists(i, i.qty > 5)` is `(nested(product.items.qty, product.items)) > 5`, a JSON number written as in [JSON numbers](#json-numbers), and `product.metadata.variants.exists(v, v.color == "red")` is `nested(product.metadata.variants.color, product.metadata.variants) = 'red'`. The second argument names the nested field; without it the plugin takes the parent of the field to be the nested field, which fails for a field more than one step down ("nested object under path [items.sku] is not of nested type"). Every other predicate fails:
+
+- `!=`, and a constant on the left: "Failed to serialize expression".
+- Arithmetic on the field, outside `nested()` ("Failed to serialize expression") or inside it ("Illegal nested field name") (`json/json_array_objects_number_arithmetic` and the other `_number_arithmetic` and `_divided_by_whole_double` cases).
+- `has()` on a field of the element: `IS NOT NULL` of `nested()` does not serialize, and see [`has()`](#has) (the `_has_nested` cases).
+- String functions: `LOCATE` of `nested()` does not serialize, and `LIKE` ignores case.
+- Two or more comparisons: `nested(f) = x AND nested(g) = y` may match two different elements. `nested(product.metadata.variants.color, ...) = 'blue' AND nested(product.metadata.variants.qty, ...) < 5` selects row 1, whose blue variant has 10. `nested(path, condition)`, which keeps to one element, runs on the legacy engine only.
+
+`!` of an `exists()` over a list of objects fails too: the `must_not` selects a document with an element that lacks the field, where CEL's `exists()` fails (`NOT nested(product.items.qty, product.items) > 5` selects row 4, whose only item has no `qty`).
+
+### `has()`
+
+OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key: `IS NOT NULL` is false for both, and so is every other test. In CEL `has()` is true of a key whose value is null. So `has()` on a field of a JSON or map column fails with `unsupported-dialect-feature` on OpenSearch, whether or not the data holds a null (`json/json_has_field`, `json/json_has_nested_field`, `json/json_has_field_json_column`, `json/json_has_field_negated`).
+
+### Regular expressions
+
+`REGEXP` is Java's `Pattern.matches`: it matches the whole string, where CEL's `matches()` matches any part of it. `(name REGEXP 'a+') = 1` selects only rows 11 and 12, whose name is `a`. So the pattern `p` is written inside `[\s\S]*(?:p)[\s\S]*`:
+
+```sql
+(name REGEXP '[\\s\\S]*(?:a+)[\\s\\S]*') = 1
+```
+
+- `[\s\S]` is any character, a line break included; `.` is not, and `.*` would miss `a` in row 10, `a\nb`.
+- The group keeps an alternation inside it: `a|z` is `[\s\S]*(?:a|z)[\s\S]*`.
+- `^` and `$` in `p` keep their meaning, since `[\s\S]*` can match nothing: `[\s\S]*(?:^b$)[\s\S]*` selects row 13 only.
+- An inline flag applies to the rest of the group: `(?i)^alice$` is `[\s\S]*(?:(?i)^alice$)[\s\S]*`, passed unchanged as on Spark (`regex/case_insensitive_flag`).
+- In the SQL literal each backslash is doubled, as in the translated pattern itself: `\\s`, `\\d`.
+- A pattern that is not a literal is wrapped with `CONCAT`: `(name REGEXP CONCAT('[\\s\\S]*(?:', pattern, ')[\\s\\S]*')) = 1` (`regex/pattern_from_column`).
+
+This holds for every pattern, including those that select the same rows either way. See the cases in `cases/regex.yaml` and `escaping/regex_*`.
+
+### Strings
+
+**`LIKE` ignores case**, on a `keyword` too: `name LIKE 'a%'` selects Alice. So no expected text uses `LIKE`:
+
+| CEL | OpenSearch |
+|---|---|
+| `s.startsWith(p)` | `LOCATE(p, s) = 1` |
+| `s.endsWith(q)` | `LOCATE(REVERSE(q), REVERSE(s)) = 1` |
+| `s.contains(q)` | `LOCATE(q, s) > 0` |
+
+`LOCATE` compares exactly (`LOCATE('alice', name) > 0` selects nothing) and takes its argument as it is, so `%`, `_` and `\` need only the escaping of the string literal: `name.startsWith("50%")` is `LOCATE('50%', name) = 1`. `LOCATE('', s)` is 1, as CEL's `startsWith("")` is true. See `strings/starts_with`, `strings/ends_with` and `escaping/starts_with_*`.
+
+**`LENGTH` counts bytes.** `LENGTH(name) = 3` does not select row 22, `zoë`, and there is no `CHAR_LENGTH` or `CHARACTER_LENGTH` ("unsupported method: CHAR_LENGTH"). So `size()` of a string fails with `unsupported-dialect-feature`, and so does `lastIndexOf()`, with or without an offset, which needs the length of the string. `SUBSTRING`, `POSITION`, `LOCATE`, `REVERSE` and `RIGHT` count characters: `SUBSTRING(name, 3, 1) = 'ë'` selects row 22.
+
+**`SUBSTRING` takes `INTEGER` positions**, and a CEL int is a `LONG` ("substring function expected {[STRING,INTEGER],[STRING,INTEGER,INTEGER]}, but got [STRING,LONG]"). As on PostgreSQL ([`SUBSTRING` arguments](#substring-arguments)), a bound that is not an integer literal is written `CAST(x AS INT)`. In `indexOf` with an offset that is not a literal, the offset is `CAST(offset AS INT)` in the sum as well, since the branches of a `CASE` must have one type ("All result types of CASE clause must be the same, but found [LONG, INTEGER]"):
+
+```sql
+CASE WHEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 AS INT) + 1)) > 0
+  THEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 AS INT) + 1)) + CAST(age - 30 AS INT) - 1
+  ELSE -1 END
+```
+
+A negative position counts from the end of the string (`SUBSTRING(name, -1) = 'b'` selects Bob), and one before its start fails the whole query (`StringIndexOutOfBoundsException`). `strings/index_of_offset_expression` keeps the offset from being negative on every row.
+
+**`format()`** fails with `unsupported-dialect-feature`: the plugin has no `FORMAT` or other function that applies `%d` or `%f` (`strings/format`).
+
+### Arithmetic and time
+
+**Unary minus** of anything but a number literal does not parse ("err find condition class com.alibaba.druid.sql.ast.expr.SQLUnaryExpr"), not even `-age`. It is written `0 - x`, with `x` in parentheses if it is more than one term: `-created_at.getMonth()` is `0 - (EXTRACT(MONTH FROM created_at) - 1)` (`timestamps/timestamp_getMonth_negated`). A negative number literal is written as it is: `age > -1`.
+
+**A date and an interval.** There is no `+` or `-` between a `DATE`, `TIME` or `TIMESTAMP` and an `INTERVAL` ("+ function expected {[BYTE,BYTE],...}, but got [DATE,INTERVAL]"). `x + interval` is `DATE_ADD(x, INTERVAL n UNIT)` and `x - interval` is `DATE_SUB(x, INTERVAL n UNIT)`, as for a timestamp and a duration: `DATE_ADD(birthday, INTERVAL 1 MONTH)` (`timestamps/date_plus_interval`).
+
 ## Limits
 
-By default a port converts at most three comprehensions nested inside each other. Each level is a correlated subquery. With four or more, conversion must fail with `limit-exceeded` on every dialect (`comprehensions/nesting_at_limit`, `comprehensions/nesting_over_limit`). A port may let its caller change the limit; the cases use the default.
+By default a port converts at most three comprehensions nested inside each other. Each level is a correlated subquery. With four or more, conversion must fail with `limit-exceeded` on every dialect (`comprehensions/nesting_at_limit`, `comprehensions/nesting_over_limit`). OpenSearch translates no comprehension inside another (see [Comprehensions](#comprehensions)), so there either failure may come first, and `comprehensions/nesting_over_limit` does not assert it. A port may let its caller change the limit; the cases use the default.
 
 ## Tested engines
 
@@ -421,7 +529,7 @@ Known differences from CEL that the suite records and does not hide:
 - **Fractions of a second.** Two rows of the dataset have a fraction of a second, and the timestamp accessor cases use them: row 23 a whole number of milliseconds, row 26 not (250.4). No case yet runs `int(timestamp)` on them: CEL truncates, while the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
 - **`string(timestamp)`** gives a different string on every engine, none of them CEL's. See `casts/cast_string_from_timestamp`.
 - **Zones written as an offset.** CEL also accepts a zone such as `+09:00`. No case uses one yet, because the SQL the implementations emit passes it through unchanged: PostgreSQL reads `AT TIME ZONE '+09:00'` with the sign reversed (10:00 UTC becomes hour 1, not 19), and DuckDB rejects it as an unknown zone. MySQL's `CONVERT_TZ` accepts it.
-- **OpenSearch.** The SQL plugin differs from CEL in ways no SQL works around, and the cases that meet them except OpenSearch from their rows: `LIKE` ignores case (`strings/starts_with`); `LENGTH` counts UTF-8 bytes and there is no `CHAR_LENGTH` (`strings/size_string_comparison`, `strings/last_index_of`); `REGEXP` matches the whole string, where CEL's `matches()` matches any part of it (`regex/simple_match`, `regex/word_boundary`, `escaping/regex_backslash_quote`; a case whose pattern is anchored at both ends, starts and ends with `.*`, or happens to match whole values only selects the same rows either way); a JSON null is not indexed, so a key whose value is null cannot be told from a missing key (`json/json_has_field` and the other `has()` cases on a key that is null on some row); and `NOT x = v` matches a row where `x` is missing or NULL (`basic/not`, `json/json_access_negated`). Other cases except OpenSearch because the expected text does not run there; each says why in its `rows.except`, with the text that does select the right rows where one is known. The most common: `EXISTS (SELECT * FROM parent.field AS x WHERE ...)` runs only on the plugin's legacy engine, only over a top-level `nested` field, and not when the qualifier is the index name, so no case that uses it runs. `IS TRUE` and `IS NOT TRUE` also run on the legacy engine only, and select the right rows there.
+- **OpenSearch.** The SQL plugin differs from the other engines in its `NOT`, `LIKE`, `LENGTH`, `REGEXP` and lists, and does not index a JSON null. [OpenSearch](#opensearch) gives the forms the expected text uses, and what must fail. Two differences remain: Java's `(?i)` folds ASCII letters only, and its `$` also matches before a line break that ends the string, where RE2's does not (Alice followed by a line break matches `e$` there). Spark shares both. No row of the fixtures tells them apart.
 - **Accessors on Spark.** The cases for `getMilliseconds` mark Spark `unsupported`: Spark's documentation lists no millisecond field for `EXTRACT`, and nothing can be run there to settle the right form. `getSeconds` is `second()`, as above; before v0.3.0 two cases expected `EXTRACT(SECOND ...)` on Spark, which is wrong for any timestamp with a fraction.
 
 ## Gaps
