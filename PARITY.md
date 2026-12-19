@@ -17,12 +17,12 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.10.0 | 1456 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.10.0 | 1243 | 7 | 0 | 208 | 85% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.10.0 | 1205 | 10 | 35 | 208 | 83% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.10.0 | 986 | 10 | 254 | 208 | 68% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.10.0 | 1457 | 2 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.10.0 | 1243 | 7 | 0 | 209 | 85% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.10.0 | 1205 | 10 | 35 | 209 | 83% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.10.0 | 986 | 10 | 254 | 209 | 68% |
 
-The suite has 216 cases and 1458 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
+The suite has 217 cases and 1459 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
 ## By dialect
 
@@ -36,7 +36,7 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 | duckdb | 214 | 214 | 212 | 207 | 168 |
 | bigquery | 209 | 207 | 205 | 199 | 167 |
 | spark | 206 | 206 | 206 | 199 | 167 |
-| opensearch | 208 | 208 | - | - | - |
+| opensearch | 209 | 209 | - | - | - |
 
 ## Cases that do not pass everywhere
 
