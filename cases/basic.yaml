@@ -112,6 +112,8 @@
   rows:
     dataset: people
     ids: [2, 12, 13]
+    except:
+      opensearch: NOT adult = true becomes a must_not query on OpenSearch, which also matches a document with no adult, so row 24 (NULL) is selected. adult = false selects the expected rows.
 
 - id: basic/negative_int
   cel: '-1'

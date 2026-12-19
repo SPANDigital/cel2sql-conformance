@@ -2,12 +2,17 @@
 //
 //	conformance validate   check every data file; exit 1 on any problem
 //	conformance fmt        rewrite the case files in canonical style
-//	conformance ddl        regenerate fixtures/ddl/<dialect>.sql
+//	conformance ddl        regenerate fixtures/ddl/<dialect>.sql and
+//	                       fixtures/opensearch/<dataset>.json and .ndjson
 //	conformance parity     regenerate PARITY.md from each implementation's
 //	                       gaps.yaml on GitHub
 //	conformance selfcheck <engine>   print a SQL script that runs every case
 //	                                 with `rows` on that engine
 //	conformance expected <engine>    print what that script must output
+//	conformance opensearch <url>     load fixtures/opensearch into the
+//	                                 OpenSearch at url, run every case with
+//	                                 `rows` there and print what it selects,
+//	                                 in the form of `expected opensearch`
 //	conformance site [-out dir] [-offline]
 //	                       write the static website to dir (default _site in
 //	                       the suite root); -offline does not fetch the
@@ -79,13 +84,20 @@ func main() {
 			fatal(err)
 		}
 		fmt.Print(out)
+	case "opensearch":
+		if len(os.Args) != 3 {
+			usage()
+		}
+		if err := runOpenSearch(root, os.Args[2], os.Stdout); err != nil {
+			fatal(err)
+		}
 	default:
 		usage()
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: conformance validate|fmt|ddl|parity|selfcheck <engine>|expected <engine>|site [-out dir] [-offline]")
+	fmt.Fprintln(os.Stderr, "usage: conformance validate|fmt|ddl|parity|selfcheck <engine>|expected <engine>|opensearch <url>|site [-out dir] [-offline]")
 	os.Exit(2)
 }
 
@@ -159,7 +171,7 @@ type testCase struct {
 // executable reports whether the case expects SQL text, inline or
 // parameterized, on at least one engine. Only then is there anything to run.
 func (tc testCase) executable() bool {
-	for _, engine := range engines {
+	for _, engine := range rowEngines {
 		if _, ok := tc.SQL[engine]; ok {
 			return true
 		}
@@ -356,6 +368,23 @@ func validate(root string) []string {
 			report("%s: out of date; run `conformance ddl`", rel)
 		}
 	}
+	wantOS, err := generateOpenSearch(datasets)
+	if err != nil {
+		return append(problems, err.Error())
+	}
+	gotOS, _ := filepath.Glob(filepath.Join(root, "fixtures", osFixtureDir, "*"))
+	for _, path := range gotOS {
+		if _, ok := wantOS[filepath.Base(path)]; !ok {
+			report("%s: not generated from fixtures/datasets.yaml; run `conformance ddl`", filepath.Join("fixtures", osFixtureDir, filepath.Base(path)))
+		}
+	}
+	for name, content := range wantOS {
+		rel := filepath.Join("fixtures", osFixtureDir, name)
+		got, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil || !bytes.Equal(got, []byte(content)) {
+			report("%s: out of date; run `conformance ddl`", rel)
+		}
+	}
 	return problems
 }
 
@@ -420,7 +449,7 @@ func checkCase(tc testCase, env environment, datasetIDs map[string]map[int]bool)
 			}
 		}
 		executed := 0
-		for _, engine := range engines {
+		for _, engine := range rowEngines {
 			_, listed := tc.SQL[engine]
 			_, excepted := tc.Rows.Except[engine]
 			switch {
@@ -588,6 +617,28 @@ func writeDDL(root string, verbose bool) error {
 	for _, engine := range engines {
 		path := filepath.Join(root, "fixtures", "ddl", engine+".sql")
 		if err := os.WriteFile(path, []byte(ddl[engine]), 0o644); err != nil {
+			return err
+		}
+		if verbose {
+			fmt.Println("wrote", path)
+		}
+	}
+	osFiles, err := generateOpenSearch(datasets)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(root, "fixtures", osFixtureDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(osFiles))
+	for name := range osFiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(osFiles[name]), 0o644); err != nil {
 			return err
 		}
 		if verbose {

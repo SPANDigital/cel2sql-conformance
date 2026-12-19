@@ -112,3 +112,52 @@ jobs:
 
       - name: Compare
         run: diff expected.txt actual.txt
+
+  # The same check on OpenSearch, whose SQL plugin has no command-line client:
+  # `conformance opensearch` creates the indices from fixtures/opensearch,
+  # loads the documents, runs every case through POST /_plugins/_sql and
+  # prints the same lines as the other engines' scripts. The version is listed
+  # in SPEC.md under "Tested engines".
+  selfcheck-opensearch:
+    name: Self-check on opensearch ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["3.5.0"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build the tool and the expected output
+        run: |
+          go build -o conformance ./cmd/conformance
+          ./conformance expected opensearch > expected.txt
+          echo "$(wc -l < expected.txt) checks"
+
+      # One node, no security plugin (so plain HTTP and no password), and a
+      # small heap. The health wait gives up after five minutes.
+      - name: Start OpenSearch
+        run: |
+          docker run -d --name os -p 9200:9200 \
+            -e discovery.type=single-node \
+            -e DISABLE_SECURITY_PLUGIN=true \
+            -e DISABLE_INSTALL_DEMO_CONFIG=true \
+            -e OPENSEARCH_JAVA_OPTS="-Xms512m -Xmx512m" \
+            opensearchproject/opensearch:${{ matrix.version }}
+          for i in $(seq 1 100); do
+            if curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s' >/dev/null; then break; fi
+            if [ "$i" = 100 ]; then docker logs os | tail -50; exit 1; fi
+            sleep 3
+          done
+          curl -fs http://localhost:9200 | grep '"number"'
+
+      - name: Run on OpenSearch
+        run: ./conformance opensearch http://localhost:9200 > actual.txt
+
+      - name: Compare
+        run: diff expected.txt actual.txt

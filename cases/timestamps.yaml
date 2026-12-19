@@ -637,6 +637,8 @@
   rows:
     dataset: people
     ids: [23]
+    except:
+      opensearch: The current engine does not parse unary minus before a parenthesised expression, and the legacy engine fails (err find condition class SQLUnaryExpr). 0 - (EXTRACT(MONTH FROM created_at) - 1) = -2 selects the expected rows.
 
 - id: timestamps/timestamp_getDayOfWeek_in_arithmetic
   note: Rows 1 and 2 are on a Monday, 1, and 1 * 2 is 2. On MySQL and OpenSearch getDayOfWeek() is DAYOFWEEK(...) - 1, which needs parentheses here; without them DAYOFWEEK(...) - 1 * 2 is 2 on a Wednesday and selects row 14 instead. BigQuery and Spark write the accessor in parentheses already, and it gets no second pair. On PostgreSQL, SQLite and DuckDB the accessor is one term and needs none.
@@ -738,6 +740,9 @@
   rows:
     dataset: people
     ids: [2]
+    except:
+      opensearch: |-
+        The SQL plugin has no + between a DATE and an INTERVAL ("+ function expected {[BYTE,BYTE],...}, but got [DATE,INTERVAL]"). DATE_ADD(birthday, INTERVAL 1 MONTH) > DATE('2000-01-01') selects the expected rows.
 
 - id: timestamps/date_getFullYear
   cel: birthday.getFullYear()
