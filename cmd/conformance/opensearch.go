@@ -34,7 +34,7 @@ import (
 //   - A map or JSON column is an object whose properties are every key any
 //     row has, so that its keys are addressed by dot path (page.title). A
 //     JSON array of objects anywhere in it is a nested field, which the SQL
-//     plugin queries with EXISTS (SELECT * FROM parent.field AS x WHERE ...).
+//     plugin queries with nested(path.field, path).
 //     A JSON number is a double, as it is in CEL; a map<string,int> value is
 //     a long.
 //
@@ -391,9 +391,37 @@ func runOpenSearchSQL(client *http.Client, url string, c osCheck) ([]any, error)
 	return ids, nil
 }
 
+// onCurrentEngine reports whether the SQL plugin runs c on its current
+// engine. A query the current engine cannot plan falls back to the legacy
+// engine, which the expected text must not rely on. Asked to explain a query,
+// the current engine answers with its plan under "root", and the legacy
+// engine with the search request it would send.
+func onCurrentEngine(client *http.Client, url string, c osCheck) (bool, error) {
+	payload := map[string]any{"query": c.Query}
+	if c.Params != nil {
+		payload["parameters"] = c.Params
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return false, err
+	}
+	status, data, err := osRequest(client, http.MethodPost, url+"/_plugins/_sql/_explain", "application/json", body)
+	if err != nil {
+		return false, err
+	}
+	var plan map[string]json.RawMessage
+	if err := json.Unmarshal(data, &plan); err != nil || status != http.StatusOK {
+		return false, fmt.Errorf("explaining: status %d: %s", status, data)
+	}
+	_, ok := plan["root"]
+	return ok, nil
+}
+
 // runOpenSearch loads the fixtures into the OpenSearch at url and runs every
 // check, printing what `conformance expected opensearch` prints when every
-// check passes. A query that fails prints its error in place of the ids.
+// check passes. A query that fails prints its error in place of the ids, and
+// one that runs only on the plugin's legacy engine prints LEGACY ENGINE
+// before them.
 func runOpenSearch(root, url string, w io.Writer) error {
 	url = strings.TrimSuffix(url, "/")
 	client := &http.Client{Timeout: 60 * time.Second}
@@ -419,6 +447,15 @@ func runOpenSearch(root, url string, w io.Writer) error {
 			nums[i] = int(n)
 		}
 		slices.Sort(nums)
+		current, err := onCurrentEngine(client, url, c)
+		if err != nil {
+			fmt.Fprintf(w, "%s=ERROR %s\n", c.Label, strings.Join(strings.Fields(err.Error()), " "))
+			continue
+		}
+		if !current {
+			fmt.Fprintf(w, "%s=LEGACY ENGINE %s\n", c.Label, joinIDs(nums))
+			continue
+		}
 		fmt.Fprintf(w, "%s=%s\n", c.Label, joinIDs(nums))
 	}
 	return nil

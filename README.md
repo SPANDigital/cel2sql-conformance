@@ -38,11 +38,11 @@ With one suite, a bug or a feature is written down once. Every implementation is
 ```
 
 - `sql` is checked as exact text, on all seven dialects.
-- `rows` is checked by running the generated SQL on PostgreSQL, MySQL, SQLite and DuckDB.
+- `rows` is checked by running the generated SQL on PostgreSQL, MySQL, SQLite, DuckDB and OpenSearch.
 
 Every case that can be run has `rows`. The few that cannot say why in `unexecuted`, and `conformance validate` refuses a case with neither.
 
-Text alone is not enough: the injection bug produced exactly the text its tests expected. Results alone are not enough either: they cannot cover BigQuery, Spark or OpenSearch, and they let implementations drift apart in what they emit.
+Text alone is not enough: the injection bug produced exactly the text its tests expected. Results alone are not enough either: they cannot cover BigQuery or Spark, and they let implementations drift apart in what they emit.
 
 [SPEC.md](SPEC.md) defines every field and what a runner must do.
 
