@@ -385,6 +385,14 @@ On PostgreSQL the functions follow the column, as `json/json_has_field_json_colu
 
 SQLite has no array type; a list is JSON text. It also has no function that joins two JSON arrays, and `||` joins their text: `json_array(1) || json_array(2, 3)` is `[1][2,3]`, which is not JSON. So on SQLite the concatenation of two lists, `a + b`, must fail with `unsupported-dialect-feature` (`operators/list_concat_in`, `operators/list_concat_literals_membership`, `operators/list_concat_columns_in`). Before v0.5.0 these cases did not assert SQLite.
 
+## Empty lists
+
+Membership in an empty literal list, `x in []`, is false whatever `x` is, and so is `exists()` over one, whatever the predicate. Each is written as the literal `false` is, wherever it appears: `FALSE`, and `1 = 0` on OpenSearch (see [Constant conditions](#constant-conditions)). Negated it is written as `!false` is: `NOT FALSE`, and `1 = 1` on OpenSearch (`arrays/in_empty_list`, `arrays/not_in_empty_list`, `comprehensions/exists_empty_list`).
+
+The forms used for a list that is not empty fail or mislead on an empty one. PostgreSQL cannot type an empty array: `name = ANY(ARRAY[])` and `UNNEST(ARRAY[])` fail ("cannot determine type of empty array"), and the cast that would fix it, `ARRAY[]::text[]`, needs the type of the elements, which a port without a type checker does not know. On OpenSearch `name IN ()` runs on the legacy engine and selects every row. MySQL, SQLite and DuckDB (1.4.5, 1.5.6, 2.0.0) run their usual forms over an empty list correctly, but the constant is simpler and the same everywhere.
+
+The cases do not cover `all()` or `exists_one()` over an empty list, which are true and false.
+
 ## OpenSearch
 
 The SQL plugin of OpenSearch differs from the other engines in ways that decide the expected text. Each rule below was settled by running the forms on OpenSearch 3.5.0 with the fixtures; quoted errors are the plugin's. Where a CEL expression has no form that selects the rows CEL selects, conversion must fail with `unsupported-dialect-feature`, as list concatenation does on SQLite. Before v0.11.0 the cases recorded these differences in `rows.except`; from v0.11.0 none does.
@@ -397,13 +405,14 @@ The SQL plugin of OpenSearch differs from the other engines in ways that decide 
 
 So where the other dialects write `NOT c`, OpenSearch pushes the negation down to the leaves of `c`:
 
-- `NOT (a AND b)` is `NOT a OR NOT b`, `NOT (a OR b)` is `NOT a AND NOT b`, and `NOT NOT a` is `a`, each `NOT` then pushed further. A disjunction that is an operand of `AND` is written in parentheses.
-- A comparison takes the inverse operator: `=` and `!=`, `<` and `>=`, `>` and `<=` (`json/json_access_negated`: `page.title != 'test'`). So does a function compared with a value: a function of a missing field is NULL, which no comparison selects. `LOCATE('o', page.title) != 1` selects rows 1, 3 and 17, and `(page.title REGEXP p) = 1` negated is `(page.title REGEXP p) != 1`.
-- `x IN (a, b)` is `x != a AND x != b`: `NOT IN` is a `must_not` and selects a missing `x`.
-- `x IS NULL` and `x IS NOT NULL` are each other's negation.
-- A boolean column `b`, and the comparisons with `true` and `false`, are negated as in [Booleans](#booleans).
+- `NOT (a AND b)` is `NOT a OR NOT b`, `NOT (a OR b)` is `NOT a AND NOT b`, and `NOT NOT a` is `a`, each `NOT` then pushed further. A disjunction that is an operand of `AND` is written in parentheses: `!(age >= 18 && page.title == "home") && name != "Bob"` is `(age < 18 OR page.title != 'home') AND name != 'Bob'` (`operators/not_and_pushed_down`, `operators/not_or_pushed_down`, `operators/not_and_operand_of_and`, `operators/not_of_not`).
+- A comparison takes the inverse operator: `=` and `!=`, `<` and `>=`, `>` and `<=` (`json/json_access_negated`: `page.title != 'test'`). So does a function compared with a value: a function of a missing field is NULL, which no comparison selects. `LOCATE('o', page.title) != 1` selects rows 1, 3 and 17, and `(page.title REGEXP p) = 1` negated is `(page.title REGEXP p) != 1` (`strings/starts_with_negated`, `strings/contains_negated`, `regex/matches_negated`).
+- `x IN (a, b)` is `x != a AND x != b`: `NOT IN` is a `must_not` and selects a missing `x` (`json/json_not_in_list`).
+- `x IS NULL` and `x IS NOT NULL` are each other's negation (`basic/not_is_null`, `basic/not_is_not_null`).
+- A boolean column `b`, and the comparisons with `true` and `false`, are negated as in [Booleans](#booleans) (`basic/not_is_not_true`, `basic/not_is_false`).
+- A boolean literal that is a condition is negated as the other literal, as in [Constant conditions](#constant-conditions).
 - `exists()` over a list of scalars keeps the `NOT`, in front of its comparison: `NOT string_list = 'a'` (`comprehensions/exists_negated`). A document with no values has an empty list, whose `exists()` is false in CEL, and the `must_not` selects it.
-- Any other operand of `!` fails with `unsupported-dialect-feature`.
+- Any other operand of `!` fails with `unsupported-dialect-feature`: a conditional (`operators/not_conditional`), an `exists()` over a literal list or a list of objects (see [Comprehensions](#comprehensions)), a cast, and so on.
 
 ### Booleans
 
@@ -417,11 +426,17 @@ So where the other dialects write `NOT c`, OpenSearch pushes the negation down t
 
 `IS TRUE`, `IS NOT TRUE` and `IS FALSE` run on the legacy engine only (`casts/cast_bool` fails there). `NOT x = true` is the one place the `must_not` of `NOT` is wanted: like `IS NOT TRUE` it selects a NULL `x` (`basic/is_not_true` selects row 24), and the legacy engine runs `IS NOT TRUE` as that same `must_not` query. `NOT adult` must not select row 24 (`basic/not`), and `adult = false` does not. Under a negation, `IS TRUE` and `IS NOT TRUE` are each other's negation, and so are `IS FALSE` and `IS NOT FALSE`. See `parameterized/boolean_true_inline` and `casts/cast_bool`.
 
+### Constant conditions
+
+The plugin drops a boolean literal that is a condition. `WHERE false` selects every row, and so does `WHERE true`; `age > 40 AND FALSE` selects row 3, as `age > 40` does; and `FALSE OR age > 40` falls back to the legacy engine, which fails ("inner bool query clause cannot be null"). A comparison of two constants is planned as any other comparison: `1 = 0` selects nothing, `1 = 1` everything, and `1 = 0 OR age > 40` selects row 3, all on the current engine.
+
+So on OpenSearch a boolean literal that is a condition, as the whole condition or as an operand of `AND`, `OR` or `!`, is `1 = 0` for `false` and `1 = 1` for `true`, and its negation is the other (`basic/literal_false_in_condition`). So is a condition that is constant by the rule of [Empty lists](#empty-lists). A literal that is an operand of a comparison is not a condition and is written as it is: `adult = true`.
+
 ### Comprehensions
 
 `EXISTS (SELECT * FROM parent.field AS x WHERE ...)` runs only on the legacy engine, which rejects it over a multi-valued field ("Unsupported subquery"; with a table alias, "failed to find nested object"), when the qualifier is the index name or its alias ("Unsupported place to use nested field under parent: product"), and over a nested field inside an object ("nested object under path [metadata] is not of nested type"). The plugin has no `FROM` over a literal list. Only `exists()` is translated, in the three shapes below. `all()`, `exists_one()`, `map()`, `filter()`, a comprehension inside another, and `exists()` of any other shape fail with `unsupported-dialect-feature`.
 
-**Over a list of scalars.** A list of scalars, as a `list<T>` column or a list in JSON, is a multi-valued field. A comparison of a multi-valued field with a constant matches a document if any value matches, which is what `exists()` means. So an `exists()` whose predicate is one comparison of the element with a constant, by `==`, `<`, `<=`, `>` or `>=`, is that comparison with the field in place of the element: `string_list.exists(x, x == "good")` is `string_list = 'good'` (`comprehensions/exists`, `json/json_list_exists`, `json/json_dyn_list_exists`, `json/json_array_untyped_exists`). The field is written on the left, and a CEL comparison with the element on the right is mirrored (`5 < x` is `x > 5`): with the constant on the left the comparison runs as a script, which sees one value of the field, the smallest, and `'good' = string_list` selects nothing. Every other predicate fails:
+**Over a list of scalars.** A list of scalars, as a `list<T>` column or a list in JSON, is a multi-valued field. A comparison of a multi-valued field with a constant matches a document if any value matches, which is what `exists()` means. So an `exists()` whose predicate is one comparison of the element with a constant, by `==`, `<`, `<=`, `>` or `>=`, is that comparison with the field in place of the element: `string_list.exists(x, x == "good")` is `string_list = 'good'` (`comprehensions/exists`, `json/json_list_exists`, `json/json_dyn_list_exists`, `json/json_array_untyped_exists`). The field is written on the left, and a CEL comparison with the element on the right is mirrored (`5 < x` is `x > 5`): with the constant on the left the comparison runs as a script, which sees one value of the field, the smallest, and `'good' = string_list` selects nothing (`comprehensions/exists_constant_left`, `comprehensions/exists_constant_left_less_than`). Every other predicate fails:
 
 - `!=` runs as a script: `string_list != 'a'` does not select row 1, `['a', 'b']`.
 - A predicate that uses a column or another variable runs as a script: `scores > 86 + 0 * age` selects nothing, where `scores > 86` selects row 1, `[90, 85]` (`comprehensions/exists_outer_column`). A comprehension inside another is such a predicate (`comprehensions/nested_exists`, `comprehensions/nesting_at_limit`).
@@ -430,7 +445,7 @@ So where the other dialects write `NOT c`, OpenSearch pushes the negation down t
 
 **Over a literal list.** `exists()` is the `OR` of the predicate with each element in place of the iteration variable, in parentheses: `[17, 45].exists(a, a == age)` is `(17 = age OR 45 = age)`, and `["5_", "Al"].exists(p, name.startsWith(p))` is `(LOCATE('5_', name) = 1 OR LOCATE('Al', name) = 1)` (`comprehensions/exists_literal_list`, `comprehensions/exists_starts_with_element`). Each element is a literal there, so the predicate is translated as any condition is, and fails if that does.
 
-**Over a list of objects.** A JSON list of objects is a `nested` field (see [Tested engines](#tested-engines)). An `exists()` whose predicate is one comparison of a field of the element with a constant, by `==`, `<`, `<=`, `>` or `>=`, is that comparison of `nested(<list>.<field>, <list>)`, written on the left: `product.items.exists(i, i.qty > 5)` is `(nested(product.items.qty, product.items)) > 5`, a JSON number written as in [JSON numbers](#json-numbers), and `product.metadata.variants.exists(v, v.color == "red")` is `nested(product.metadata.variants.color, product.metadata.variants) = 'red'`. The second argument names the nested field; without it the plugin takes the parent of the field to be the nested field, which fails for a field more than one step down ("nested object under path [items.sku] is not of nested type"). Every other predicate fails:
+**Over a list of objects.** A JSON list of objects is a `nested` field (see [Tested engines](#tested-engines)). An `exists()` whose predicate is one comparison of a field of the element with a constant, by `==`, `<`, `<=`, `>` or `>=`, is that comparison of `nested(<list>.<field>, <list>)`, written on the left: `product.items.exists(i, i.qty > 5)` is `(nested(product.items.qty, product.items)) > 5`, a JSON number written as in [JSON numbers](#json-numbers), and `product.metadata.variants.exists(v, v.color == "red")` is `nested(product.metadata.variants.color, product.metadata.variants) = 'red'`. The second argument names the nested field; without it the plugin takes the parent of the field to be the nested field, which fails for a field more than one step down ("nested object under path [items.sku] is not of nested type"). The path to the field is the whole path from the column, however many steps it has on either side of the nested field: `product.items.exists(i, i.sku.code == "A1")` is `nested(product.items.sku.code, product.items) = 'A1'`, and `product.metadata.variants.exists(v, v.sku.code == "A1")` is `nested(product.metadata.variants.sku.code, product.metadata.variants) = 'A1'` (`json/json_array_objects_nested_path`, `json/json_dyn_list_objects_nested_path`). Every other predicate fails:
 
 - `!=`, and a constant on the left: "Failed to serialize expression".
 - Arithmetic on the field, outside `nested()` ("Failed to serialize expression") or inside it ("Illegal nested field name") (`json/json_array_objects_number_arithmetic` and the other `_number_arithmetic` and `_divided_by_whole_double` cases).
@@ -438,7 +453,7 @@ So where the other dialects write `NOT c`, OpenSearch pushes the negation down t
 - String functions: `LOCATE` of `nested()` does not serialize, and `LIKE` ignores case.
 - Two or more comparisons: `nested(f) = x AND nested(g) = y` may match two different elements. `nested(product.metadata.variants.color, ...) = 'blue' AND nested(product.metadata.variants.qty, ...) < 5` selects row 1, whose blue variant has 10. `nested(path, condition)`, which keeps to one element, runs on the legacy engine only.
 
-`!` of an `exists()` over a list of objects fails too: the `must_not` selects a document with an element that lacks the field, where CEL's `exists()` fails (`NOT nested(product.items.qty, product.items) > 5` selects row 4, whose only item has no `qty`).
+`!` of an `exists()` over a list of objects fails too: the `must_not` selects a document with an element that lacks the field, where CEL's `exists()` fails (`NOT nested(product.items.qty, product.items) > 5` selects row 4, whose only item has no `qty`) (`json/json_array_objects_exists_negated`). So does `!` of an `exists()` over a literal list that is not empty.
 
 ### `has()`
 
