@@ -19,14 +19,14 @@
 - name: Python
   repo: SPANDigital/pycel2sql
   branch: main
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
   # No type-check: the library parses CEL but does not type-check it.
   capabilities: [regex, format, strings-ext, native-arrays, json, object-types, sql-date-types, matches-function]
 
 - name: Java
   repo: SPANDigital/cel2sql4j
   branch: main
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
   # matches-function is claimed because the function form compiles; the
   # converter still rejects it, which is a gap.
   capabilities: [regex, format, strings-ext, native-arrays, json, object-types, type-check, matches-function]
@@ -34,5 +34,5 @@
 - name: .NET
   repo: SPANDigital/Cel2Sql.NET
   branch: main
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
-  capabilities: [regex, format, strings-ext, native-arrays, json, type-check]
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  capabilities: [regex, format, strings-ext, native-arrays, json, object-types, type-check]
