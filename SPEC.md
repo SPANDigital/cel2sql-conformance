@@ -305,6 +305,8 @@ Before 2.0, DuckDB parses `->` and `->>` with lower precedence than whatever sta
 
 Anywhere else it is parenthesised: `'test' = (page->>'title')`, `age > 30 AND (page->>'title') = 'test'`, and both sides of `(page->>'title') = 'test' OR (page->>'title') = 'about'`. An access that is a function argument begins its own expression and needs none: `json_each(doc->'labels')`. A chain of two or more steps is always parenthesised, because 2.0 misreads the chain itself (`json/json_nested_access`), and that includes a chain that is a function argument: `json_each((product.metadata->'specs'->'finishes'))` (`json/json_dyn_nested_list_membership`).
 
+`IS NOT NULL` binds more tightly than `->` on every tested version, 2.0.0 too: `product.metadata->'labels' IS NOT NULL` is read as `product.metadata->('labels' IS NOT NULL)` and fails ("No function matches ... json_extract(JSON, BOOLEAN)"). So the access tested by the guard of [Missing keys and JSON null](#missing-keys-and-json-null) is always parenthesized: `CASE WHEN (product.metadata->'labels') IS NOT NULL THEN ...`.
+
 Parenthesising every access would also be correct. The rule keeps the bare form where the cases before v0.4.0 expect it, because that text is not wrong. PostgreSQL, MySQL and SQLite read all of these forms correctly, and need no parentheses.
 
 A comprehension over a JSON array on DuckDB casts the array to `VARCHAR[]` and unnests it as a native list: `UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(l)`. The cast gives each element as text without its quotes, on every tested version. `json_each(x) AS l` names the row, a struct, so `l = 'x'` fails, and `UNNEST(doc->>'labels')` fails because `->>` gives text (`json/json_list_exists`, `json/json_array_exists`).
@@ -363,6 +365,8 @@ A JSON value whose CEL type is a number, such as a value of a `map<string,int>` 
 | spark | `(get_json_object(x, '$.k')) + 0` |
 | opensearch | `(x.k)` |
 
+Membership of a JSON number in a literal list of numbers is written the same way: `(x->>'$.k') + 0 MEMBER OF(JSON_ARRAY(1, 5))` on MySQL, where `x->>'$.k' MEMBER OF(...)` compares the text `"1"` with the numbers and selects nothing, and `(x->>'k')::numeric = ANY(ARRAY[1, 5])` on PostgreSQL, which has no `=` for text and integer (`json/json_int_in_list`).
+
 Uncast, the text fails on PostgreSQL in arithmetic (`x->>'k' + 1` is `x->>('k' + 1)`) and against a column (`integer = text`), and on DuckDB and BigQuery in arithmetic. BigQuery has no `::` cast. See `json/json_int_comparison`, `json/json_int_arithmetic` and `json/json_int_compared_with_expression`.
 
 As an operand of `*`, `/`, `%` or unary minus the form is written in parentheses, on every dialect: `((x->>'k')::numeric) * 1.5`, `((x->>'$.k') + 0) * 1.5`. Without them MySQL, SQLite and Spark read `(x->>'$.k') + 0 * 1.5` as the value plus 0.
@@ -385,6 +389,54 @@ On PostgreSQL the functions follow the column, as `json/json_has_field_json_colu
 
 On a row whose JSON column lacks the key, CEL fails on `page.title`, and so on `page.title in [...]`: the SQL must give NULL there, so that `!` of it selects nothing either (see [`rows`](#rows)). `NULL = ANY(...)` and `NULL IN (SELECT ...)` are NULL on PostgreSQL, SQLite and DuckDB. On MySQL a column is wrapped in `JSON_ARRAY` (`basic/in_list`), and `JSON_ARRAY(NULL)` is `[null]`, which overlaps no list of strings, so `JSON_OVERLAPS` is false there and its `NOT` true. That is right for a column, whose NULL is CEL's `null` and is in no such list, and wrong for a missing key. So on MySQL a JSON value in a list is `v MEMBER OF(list)`, which is NULL when `v` is, with `v` read as text as a comparison with a string reads it: `page->>'$.title' MEMBER OF(JSON_ARRAY('home', 'test'))`, and negated `NOT (page->>'$.title' MEMBER OF(JSON_ARRAY('home', 'about')))`, which selects row 17 only on 8.0 and 8.4 (`json/json_in_list`, `json/json_not_in_list`). Before v0.12.1 both cases expected the `JSON_OVERLAPS` form, and `json/json_not_in_list` excepted MySQL from its rows.
 
+## Missing keys and JSON null
+
+A key that a JSON value lacks is an error in CEL (`page.title` on a row whose `page` has no title), and the SQL must not select the row ([`rows`](#rows)). A key whose value is JSON null is not missing: in CEL it is `null`, a value, and `null == "Acme"` is false, `null != "Acme"` true and `null in ["Acme"]` false. In SQL both are most often NULL. Up to v0.12.1 the expected text relied on NULL and FALSE selecting the same rows, which holds only in some places.
+
+**Where FALSE and NULL select the same rows.** A condition is at the *top* when nothing but `AND` and `OR` stands between it and the top of the `WHERE` clause, or of the `WHERE` of a comprehension's subquery (`EXISTS (SELECT 1 ... WHERE p)`). A row is selected only where the condition is TRUE, and `AND` and `OR` never turn FALSE or NULL into TRUE, so at the top a form may give FALSE where CEL fails, and NULL where CEL gives false. Everywhere else, under `NOT`, as the condition of a `CASE`, as a value in a select list and so on, a condition must be TRUE, FALSE and NULL exactly where CEL gives true, false and an error. The forms of the sections above are written as they are at the top, so that the common query keeps its plain and indexable SQL; the rules below say what changes elsewhere. They apply to every dialect but OpenSearch, which has its own section.
+
+**A list read from a JSON key.** A list one or more keys into a JSON value (`doc.labels`, `product.metadata.labels`, `product.metadata.specs.finishes`) is NULL where the key is missing. Membership in it and `exists()` over it (`= ANY(ARRAY(SELECT ...))`, `EXISTS (...)`, `(SELECT COUNT(*) ...) > 0`) are false over the no rows a NULL list gives, and `all()` (`NOT EXISTS (...)`, `(SELECT COUNT(*) ...) = 0`) true. So:
+
+- Away from the top, membership and `exists()` are guarded: `CASE WHEN <list> IS NOT NULL THEN <form> END`, with `<list>` the list read as the form reads it, `product.metadata->'labels'` on PostgreSQL, `json_extract(product.metadata, '$.labels')` on SQLite, `product.metadata->'$.labels'` on MySQL. Its negation is then NULL where the list is missing: `NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN 'new' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'labels'))) END)` (`json/json_dyn_list_membership_negated`, `json/json_dyn_nested_list_membership_negated`, `json/json_dyn_list_exists_negated`). MySQL's membership, `JSON_OVERLAPS(JSON_ARRAY(x), list)`, is already NULL for a NULL list and is not guarded; its `exists()`, a `COUNT(*)`, is.
+- `all()` is guarded wherever it is, the top included: `CASE WHEN product.metadata->'labels' IS NOT NULL THEN NOT EXISTS (...) END` (`json/json_dyn_list_all`).
+- `size()` of such a list takes no `COALESCE`: the length of an empty JSON array is 0, and `COALESCE(jsonb_array_length(x), 0)`, the form for a native array (whose `ARRAY_LENGTH` is NULL when empty), makes a missing list 0, so that `size(doc.labels) == 0` selected every row without labels (`json/json_list_size_zero`, `json/json_list_size`).
+- A JSON value tested for membership in such a list may itself be missing, and a NULL value against an empty list, or against a missing one, is false on PostgreSQL (`NULL = ANY('{}')`), SQLite and DuckDB (`EXISTS (... WHERE value = NULL)`). Away from the top the guard tests both: `CASE WHEN page->>'title' IS NOT NULL AND doc->'labels' IS NOT NULL THEN ... END`. On MySQL it is `v MEMBER OF(list)`, as in [A JSON value in a list](#a-json-value-in-a-list), which is NULL if either is (`json/json_value_in_json_list_negated`).
+- So is a JSON value tested against an empty literal list, which [Empty lists](#empty-lists) writes `FALSE`: away from the top it is `CASE WHEN <value> IS NOT NULL THEN FALSE END` (`json/json_value_not_in_empty_list`).
+
+A list that is a column (`product.items`, `product.tags`) is not guarded: the fixtures hold no NULL list column, and the suite does not yet say what a NULL column of list type is.
+
+**Elements that lack a field.** In CEL, `exists()` is true if the predicate is true of an element, an error if it is not but fails on one, and false otherwise; `all()` is false if the predicate is false of an element, an error if it is not but fails on one, and true otherwise. A predicate that reads a field of an element of a list of objects is NULL where the element lacks the field. `EXISTS (... WHERE p)` passes over such an element, which is right at the top only; `NOT EXISTS (... WHERE NOT (p))`, the form of `all()`, counts it as true, which is wrong everywhere. SQL's own `IN` with a subquery is CEL's rule: `x IN (SELECT ...)` is TRUE if a row equals `x`, NULL if none does and one is NULL, and FALSE otherwise, FALSE over no rows. So, over a list of objects whose predicate reads a field of the element:
+
+- `exists()` away from the top is `TRUE IN (SELECT p FROM <elements> AS v)`: `NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))` (`json/json_array_objects_exists_negated_missing_field`, `json/json_array_objects_exists_negated`). At the top it keeps the `EXISTS` form.
+- `all()`, wherever it is, is `FALSE NOT IN (SELECT p FROM <elements> AS v)` (`json/json_array_objects_all_missing_field`).
+
+The source of the elements is as in [JSON lists](#json-lists): `jsonb_array_elements(...) AS i`, `JSON_TABLE(...) AS i`, `json_each(...) AS i`, `UNNEST(CAST(... AS JSON[])) AS _t(i)`. On MySQL and SQLite the comparison is 1, 0 or NULL, and `TRUE` is 1. Over a list read from a JSON key the form is guarded as above (`json/json_dyn_list_objects_exists_negated`). `p` is then not at the top, and a comparison in it follows the next rule. `exists()` over a list of scalars, and `all()` over one, keep their forms: an element of such a list is never NULL in the fixtures, and the suite does not yet cover a list holding a JSON null.
+
+**JSON null.** A value whose CEL type is `dyn`, a field of a JSON column (`product.metadata.brand`) or of an element of a JSON list (`v.color`), may be JSON null. `->>`, `json_extract` and `JSON_VALUE` give SQL NULL for it, so `==` and `in` give NULL where CEL gives false, and `!=` NULL where CEL gives true. So, before the comparison, the value's JSON type is tested:
+
+- `==` and `in` away from the top: `CASE WHEN <JSON type> = 'null' THEN FALSE ELSE <comparison> END` (`json/json_field_equals_negated_null`, `json/json_field_equals_negated_null_json_column`, `json/json_field_not_in_list_null`).
+- `!=` wherever it is, the top included: `CASE WHEN <JSON type> = 'null' THEN TRUE ELSE <comparison> END` (`json/json_field_not_equals_null`).
+
+| Dialect | `<JSON type> = 'null'` |
+|---|---|
+| postgresql | `jsonb_typeof(x->'k') = 'null'`, `json_typeof` for a `json` column |
+| mysql | `JSON_TYPE(x->'$.k') = 'NULL'` |
+| sqlite | `json_type(x, '$.k') = 'null'` |
+| duckdb | `json_type(x->'k') = 'NULL'` |
+
+The value is read as JSON, with `->` for its last step, as `has()` reads it; a missing key gives a NULL type, the `ELSE` and so NULL. On SQLite the outermost `json_extract` of the read becomes `json_type`: `json_type(v.value, '$.color')`. A field of an element is tested the same way with the iteration variable in place of the column: `CASE WHEN jsonb_typeof(v->'color') = 'null' THEN FALSE ELSE v->>'color' = 'red' END` (`json/json_dyn_list_objects_exists_negated_json_column`). On DuckDB the comparison in the `ELSE` is not at the start of a condition and its access is parenthesized ([JSON access on DuckDB](#json-access-on-duckdb)). MySQL's `->>` gives the text `null` for a JSON null, which compares as CEL does except with the string `"null"`; it is tested the same way, so that the forms agree and are right for every string. At the top `==` keeps its form, and on MySQL `product.metadata->>'$.brand' = 'null'` selects a JSON null (`json/json_field_equals_text_null`; see [Tested engines](#tested-engines)). The rule is for `dyn` values only: a value of a `map<K,V>` variable such as `page.title` has the type `V`, and the fixtures hold no JSON null there.
+
+**BigQuery and Spark** cannot be run here. Their text follows the same rules, written by analogy from their documentation and checked as text only:
+
+- The list guard tests the list as the form reads it: `JSON_QUERY(x, '$.k') IS NOT NULL` on BigQuery, whose `x IN UNNEST(NULL)` is false; `get_json_object(x, '$.k') IS NOT NULL` on Spark, around `EXISTS (... EXPLODE(from_json(...)) ...)` and `NOT EXISTS`. Spark's membership, `array_contains`, is NULL when the array or the value is NULL (Spark SQL built-in functions), and like MySQL's is not guarded.
+- `exists()` and `all()` over a list of objects are `TRUE IN (SELECT p FROM UNNEST(JSON_QUERY_ARRAY(...)) AS v)` and `FALSE NOT IN (...)` on BigQuery, and the same over `EXPLODE(from_json(..., 'ARRAY<STRING>')) AS v` on Spark.
+- The JSON null test is `JSON_TYPE(JSON_QUERY(x, '$.k')) = 'null'` on BigQuery, which assumes a `JSON` column, since `JSON_TYPE` takes `JSON`. On Spark it is `is_variant_null(variant_get(parse_json(x), '$.k'))` (Spark 4.0 or later), which is true for a JSON null and false, not NULL, for a missing key: the `CASE` then takes the `ELSE`, which is NULL there. For an element of a list it is `variant_get(parse_json(v), '$.color')`.
+- `size()` of a JSON list is `size(from_json(...))` without `COALESCE` on Spark too. `size(NULL)` is NULL with ANSI mode, the default from Spark 4.0, and -1 with `spark.sql.legacy.sizeOfNull`, which never equals a size CEL gives.
+
+**OpenSearch** cannot tell a missing list from an empty one, both having no values, nor a JSON null from a missing key ([`has()`](#has)). So `!` of membership or `exists()` over a list read from a JSON key, `all()`, and `==` or `in` of a `dyn` value away from the top, or its `!=`, fail with `unsupported-dialect-feature` there. A value of a `map<K,V>` variable is indexed, and `!(page.title in [])` is pushed down to `page.title IS NOT NULL`.
+
+Before v0.13.0 the suite did not state these rules. Two cases changed: `json/json_list_size` lost its `COALESCE` on PostgreSQL, MySQL, SQLite, DuckDB and Spark, and `json/json_array_objects_exists_negated` became `NOT (TRUE IN (...))` on every dialect but OpenSearch. Both old texts selected the right rows only because of the data or a guard in the CEL.
+
 ## Lists on SQLite
 
 SQLite has no array type; a list is JSON text. It also has no function that joins two JSON arrays, and `||` joins their text: `json_array(1) || json_array(2, 3)` is `[1][2,3]`, which is not JSON. So on SQLite the concatenation of two lists, `a + b`, must fail with `unsupported-dialect-feature` (`operators/list_concat_in`, `operators/list_concat_literals_membership`, `operators/list_concat_columns_in`). Before v0.5.0 these cases did not assert SQLite.
@@ -394,6 +446,10 @@ SQLite has no array type; a list is JSON text. It also has no function that join
 Membership in an empty literal list, `x in []`, is false whatever `x` is, and so is `exists()` over one, whatever the predicate. Each is written as the literal `false` is, wherever it appears: `FALSE`, and `1 = 0` on OpenSearch (see [Constant conditions](#constant-conditions)). Negated it is written as `!false` is: `NOT FALSE`, and `1 = 1` on OpenSearch (`arrays/in_empty_list`, `arrays/not_in_empty_list`, `comprehensions/exists_empty_list`).
 
 The forms used for a list that is not empty fail or mislead on an empty one. PostgreSQL cannot type an empty array: `name = ANY(ARRAY[])` and `UNNEST(ARRAY[])` fail ("cannot determine type of empty array"), and the cast that would fix it, `ARRAY[]::text[]`, needs the type of the elements, which a port without a type checker does not know. On OpenSearch `name IN ()` runs on the legacy engine and selects every row. MySQL, SQLite and DuckDB (1.4.5, 1.5.6, 2.0.0) run their usual forms over an empty list correctly, but the constant is simpler and the same everywhere.
+
+`map()` and `filter()` of an empty literal list are the empty list, and what is done with them is written as for `[]`: `"a" in [].map(x, x + "!")` and `[].filter(x, x != "a").exists(y, y == name)` are `FALSE` (`comprehensions/map_empty_list_membership`, `comprehensions/filter_empty_list_exists`); the subqueries fail on PostgreSQL as above, and on DuckDB 2.0.0 ("Conversion Error").
+
+A JSON value that may be missing, tested against an empty list away from the top of the condition, is not the constant: see [Missing keys and JSON null](#missing-keys-and-json-null).
 
 The cases do not cover `all()` or `exists_one()` over an empty list, which are true and false.
 
@@ -416,6 +472,7 @@ So where the other dialects write `NOT c`, OpenSearch pushes the negation down t
 - A boolean column `b`, and the comparisons with `true` and `false`, are negated as in [Booleans](#booleans) (`basic/not_is_not_true`, `basic/not_is_false`).
 - A boolean literal that is a condition is negated as the other literal, as in [Constant conditions](#constant-conditions).
 - `exists()` over a list of scalars keeps the `NOT`, in front of its comparison: `NOT string_list = 'a'` (`comprehensions/exists_negated`). A document with no values has an empty list, whose `exists()` is false in CEL, and the `must_not` selects it.
+- `!` of membership in a value of a `map<K,V>` variable and an empty list is `x IS NOT NULL`: CEL fails on a missing `x`, and the value is indexed (`json/json_value_not_in_empty_list`). See [Missing keys and JSON null](#missing-keys-and-json-null) for what fails because a missing list cannot be told from an empty one, or a JSON null from a missing key.
 - Any other operand of `!` fails with `unsupported-dialect-feature`: a conditional (`operators/not_conditional`), an `exists()` over a literal list or a list of objects (see [Comprehensions](#comprehensions)), a cast, and so on.
 
 ### Booleans
@@ -544,6 +601,7 @@ What the fixtures assume, and a port's SQL may too:
 
 Known differences from CEL that the suite records and does not hide:
 
+- **JSON null on MySQL.** `->>` gives the text `null` for a JSON null, so at the top of a condition, where `==` keeps its form ([Missing keys and JSON null](#missing-keys-and-json-null)), `product.metadata->>'$.brand' = 'null'` selects row 4, whose brand is JSON null; in CEL `null == "null"` is false. `product.metadata->'$.brand' = 'null'`, which compares a JSON null with a JSON string, is false there on 8.0 and 8.4, but would change every comparison of a JSON value on MySQL. `json/json_field_equals_text_null` excepts MySQL from its rows for this reason.
 - **SQLite `LIKE`** ignores the case of ASCII letters, so `startsWith` and `endsWith` do too. `strings/starts_with` excepts SQLite from its rows for this reason.
 - **Fractions of a second.** Two rows of the dataset have a fraction of a second, and the timestamp accessor cases use them: row 23 a whole number of milliseconds, row 26 not (250.4). No case yet runs `int(timestamp)` on them: CEL truncates, while the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
 - **`string(timestamp)`** gives a different string on every engine, none of them CEL's. See `casts/cast_string_from_timestamp`.
