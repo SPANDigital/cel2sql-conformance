@@ -657,7 +657,7 @@
 
 - id: json/json_list_size
   note: |-
-    size() of a list held in JSON. Rows 1 and 3 have two labels, row 2 none; the other rows have no labels key, and CEL fails there. Up to v0.12.1 the case expected COALESCE(..., 0) around the length on PostgreSQL, MySQL, SQLite and DuckDB, the form for a native array, which makes a missing list 0: it selects the same rows here, but size(doc.labels) == 0 then selects every row without labels (json/json_list_size_zero; SPEC.md, "Missing keys and JSON null").
+    size() of a list held in JSON. Rows 1 and 3 have two labels, row 2 none; the other rows have no labels key, and CEL fails there. Up to v0.12.1 the case expected COALESCE(..., 0) around the length on PostgreSQL, MySQL, SQLite, DuckDB and Spark, the form for a native array, which makes a missing list 0: it selects the same rows here, but size(doc.labels) == 0 then selects every row without labels (json/json_list_size_zero; SPEC.md, "Missing keys and JSON null").
   cel: size(doc.labels) == 2
   env: default
   requires: [json]
@@ -673,7 +673,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(doc, '$.labels'))) = 2
     spark: |-
-      COALESCE(size(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')), 0) = 2
+      size(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) = 2
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1467,7 +1467,7 @@
 
 - id: json/json_array_objects_exists_negated
   note: |-
-    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark, which cannot be run here, are no longer asserted.
+    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark take the same form, by analogy from their documentation (not executed).
   cel: |-
     product.name != "Blank" && !product.items.exists(i, i.qty > 5)
   env: product
@@ -1481,12 +1481,13 @@
       product.name != 'Blank' AND NOT (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
     duckdb: |-
       product.name != 'Blank' AND NOT (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+    bigquery: |-
+      product.name != 'Blank' AND NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+    spark: |-
+      product.name != 'Blank' AND NOT (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_array_objects_exists_negated_missing_field.
-    spark: See json/json_array_objects_exists_negated_missing_field.
   rows:
     dataset: product
     ids: [2, 3]
@@ -1507,13 +1508,13 @@
       NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) WHERE value = 'new') END)
     duckdb: |-
       NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.metadata->'labels') WHERE json_extract_string(value, '$') = 'new') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN 'new' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) END)
+    spark: |-
+      NOT (array_contains(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), 'new'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: x IN UNNEST(NULL) is false in GoogleSQL, so the list needs the guard; the text cannot be run here and is not asserted.
-    spark: |-
-      array_contains of a NULL array is NULL by Spark's documentation, which needs no guard; it cannot be run here and is not asserted.
   rows:
     dataset: product
     ids: [2, 4, 5]
@@ -1534,12 +1535,13 @@
       NOT (CASE WHEN json_extract(json_extract(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(json_extract(product.metadata, '$.specs'), '$.finishes')) WHERE value = 'matte') END)
     duckdb: |-
       NOT (CASE WHEN (product.metadata->'specs'->'finishes') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each((product.metadata->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'matte') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN 'matte' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))) END)
+    spark: |-
+      NOT (array_contains(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>'), 'matte'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_dyn_list_membership_negated.
-    spark: See json/json_dyn_list_membership_negated.
   rows:
     dataset: product
     ids: [2, 5]
@@ -1560,12 +1562,13 @@
       NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE l.value = 'new') END)
     duckdb: |-
       NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE l = 'new') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = 'new') END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new') END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_dyn_list_membership_negated.
-    spark: See json/json_dyn_list_membership_negated.
   rows:
     dataset: product
     ids: [2, 4, 5]
@@ -1586,12 +1589,13 @@
       CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE NOT (l.value != 'new')) END
     duckdb: |-
       CASE WHEN (product.metadata->'labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE NOT (l != 'new')) END
+    bigquery: |-
+      CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE NOT (l != 'new')) END
+    spark: |-
+      CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (l != 'new')) END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_dyn_list_membership_negated.
-    spark: See json/json_dyn_list_membership_negated.
   rows:
     dataset: product
     ids: [2, 4, 5]
@@ -1612,12 +1616,13 @@
       NOT (CASE WHEN json_extract(product.metadata, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v.value, '$.color') = 'null' THEN FALSE ELSE json_extract(v.value, '$.color') = 'red' END FROM json_each(json_extract(product.metadata, '$.variants')) AS v) END)
     duckdb: |-
       NOT (CASE WHEN (product.metadata->'variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v->'color') = 'NULL' THEN FALSE ELSE (v->>'color') = 'red' END FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v)) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' THEN FALSE ELSE JSON_VALUE(v, '$.color') = 'red' END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v) END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(product.metadata, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN is_variant_null(variant_get(parse_json(v), '$.color')) THEN FALSE ELSE get_json_object(v, '$.color') = 'red' END FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v) END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: The guards and the JSON null test cannot be run here and are not settled.
-    spark: The guards and the JSON null test cannot be run here and are not settled.
   rows:
     dataset: product
     ids: [2, 4, 5]
@@ -1638,12 +1643,13 @@
       NOT (CASE WHEN json_extract(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v.value, '$.color') = 'null' THEN FALSE ELSE json_extract(v.value, '$.color') = 'red' END FROM json_each(json_extract(product.attributes, '$.variants')) AS v) END)
     duckdb: |-
       NOT (CASE WHEN (product.attributes->'variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v->'color') = 'NULL' THEN FALSE ELSE (v->>'color') = 'red' END FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v)) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' THEN FALSE ELSE JSON_VALUE(v, '$.color') = 'red' END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v) END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN is_variant_null(variant_get(parse_json(v), '$.color')) THEN FALSE ELSE get_json_object(v, '$.color') = 'red' END FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v) END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_dyn_list_objects_exists_negated.
-    spark: See json/json_dyn_list_objects_exists_negated.
   rows:
     dataset: product
     ids: [1, 4, 5]
@@ -1663,12 +1669,13 @@
       NOT (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
     duckdb: |-
       NOT (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+    bigquery: |-
+      NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+    spark: |-
+      NOT (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: TRUE IN (SELECT ...) over UNNEST cannot be run here and is not settled.
-    spark: TRUE IN (SELECT ...) over EXPLODE cannot be run here and is not settled.
   rows:
     dataset: product
     ids: [2, 3]
@@ -1688,12 +1695,13 @@
       FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i)
     duckdb: |-
       FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))
+    bigquery: |-
+      FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
+    spark: |-
+      FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_array_objects_exists_negated_missing_field.
-    spark: See json/json_array_objects_exists_negated_missing_field.
   rows:
     dataset: product
     ids: [2, 3, 5]
@@ -1713,13 +1721,13 @@
       NOT (CASE WHEN json_extract(page, '$.title') IS NOT NULL AND json_extract(doc, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) WHERE value = json_extract(page, '$.title')) END)
     duckdb: |-
       NOT (CASE WHEN (page->>'title') IS NOT NULL AND (doc->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(doc->'labels') WHERE json_extract_string(value, '$') = (page->>'title')) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_VALUE(page, '$.title') IS NOT NULL AND JSON_QUERY(doc, '$.labels') IS NOT NULL THEN JSON_VALUE(page, '$.title') IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) END)
+    spark: |-
+      NOT (array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), get_json_object(page, '$.title')))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_dyn_list_membership_negated.
-    spark: |-
-      array_contains with a NULL value or a NULL array is NULL by Spark's documentation; it cannot be run here and is not asserted.
   rows:
     dataset: people
     ids: [1, 3]
@@ -1764,12 +1772,13 @@
       NOT (CASE WHEN json_type(product.metadata, '$.brand') = 'null' THEN FALSE ELSE json_extract(product.metadata, '$.brand') = 'Acme' END)
     duckdb: |-
       NOT (CASE WHEN json_type(product.metadata->'brand') = 'NULL' THEN FALSE ELSE (product.metadata->>'brand') = 'Acme' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null' THEN FALSE ELSE JSON_VALUE(product.metadata, '$.brand') = 'Acme' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.brand')) THEN FALSE ELSE get_json_object(product.metadata, '$.brand') = 'Acme' END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: The JSON null test cannot be run here and is not settled; JSON_VALUE gives SQL NULL for a JSON null, as ->> does.
-    spark: The JSON null test cannot be run here and is not settled; get_json_object gives SQL NULL for a JSON null.
   rows:
     dataset: product
     ids: [2, 4]
@@ -1790,12 +1799,13 @@
       NOT (CASE WHEN json_type(product.attributes, '$.size') = 'null' THEN FALSE ELSE json_extract(product.attributes, '$.size') = 'M' END)
     duckdb: |-
       NOT (CASE WHEN json_type(product.attributes->'size') = 'NULL' THEN FALSE ELSE (product.attributes->>'size') = 'M' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(product.attributes, '$.size')) = 'null' THEN FALSE ELSE JSON_VALUE(product.attributes, '$.size') = 'M' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.attributes), '$.size')) THEN FALSE ELSE get_json_object(product.attributes, '$.size') = 'M' END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_field_equals_negated_null.
-    spark: See json/json_field_equals_negated_null.
   rows:
     dataset: product
     ids: [1, 4]
@@ -1816,12 +1826,13 @@
       CASE WHEN json_type(product.metadata, '$.brand') = 'null' THEN TRUE ELSE json_extract(product.metadata, '$.brand') != 'Acme' END
     duckdb: |-
       CASE WHEN json_type(product.metadata->'brand') = 'NULL' THEN TRUE ELSE (product.metadata->>'brand') != 'Acme' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null' THEN TRUE ELSE JSON_VALUE(product.metadata, '$.brand') != 'Acme' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.brand')) THEN TRUE ELSE get_json_object(product.metadata, '$.brand') != 'Acme' END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_field_equals_negated_null.
-    spark: See json/json_field_equals_negated_null.
   rows:
     dataset: product
     ids: [2, 4]
@@ -1842,12 +1853,13 @@
       NOT (CASE WHEN json_type(product.metadata, '$.brand') = 'null' THEN FALSE ELSE json_extract(product.metadata, '$.brand') IN (SELECT value FROM json_each(json_array('Acme'))) END)
     duckdb: |-
       NOT (CASE WHEN json_type(product.metadata->'brand') = 'NULL' THEN FALSE ELSE (product.metadata->>'brand') = ANY(['Acme']) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null' THEN FALSE ELSE JSON_VALUE(product.metadata, '$.brand') IN UNNEST(['Acme']) END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.brand')) THEN FALSE ELSE array_contains(array('Acme'), get_json_object(product.metadata, '$.brand')) END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: See json/json_field_equals_negated_null.
-    spark: See json/json_field_equals_negated_null.
   rows:
     dataset: product
     ids: [2, 4]
@@ -1898,9 +1910,9 @@
       (string_int_map->>'one')::DOUBLE = ANY([1, 5])
     bigquery: |-
       CAST(JSON_VALUE(string_int_map, '$.one') AS FLOAT64) IN UNNEST([1, 5])
+    spark: |-
+      array_contains(array(1, 5), (get_json_object(string_int_map, '$.one')) + 0)
     opensearch: (string_int_map.one) IN (1, 5)
-  unsupported:
-    spark: array_contains needs the value and the elements of one type, and whether Spark coerces a DOUBLE against ARRAY<INT> cannot be run here.
   rows:
     dataset: people
     ids: [1, 3]
@@ -1920,13 +1932,13 @@
       json_array_length(json_extract(doc, '$.labels')) = 0
     duckdb: |-
       json_array_length(doc->'labels') = 0
+    spark: |-
+      size(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) = 0
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(doc, '$.labels'))) = 0
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    spark: size() of a NULL array is -1 or NULL depending on spark.sql.legacy.sizeOfNull and ANSI mode; the form cannot be run here.
   rows:
     dataset: people
     ids: [2]
