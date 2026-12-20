@@ -381,6 +381,10 @@ A list held in JSON is read the same way however its CEL type is known: as a `li
 
 On PostgreSQL the functions follow the column, as `json/json_has_field_json_column` does: `json_array_elements_text` and `json_array_elements` for a `json` column, and the `jsonb_` functions for a `jsonb` one; a `jsonb_` function does not take `json` ("function jsonb_array_elements_text(json) does not exist"). On a `json` column `has()` on a path is a chain of `->`, `p->'sku'->'code' IS NOT NULL`, since `json` has no `jsonb_extract_path` and no `?`. The cases whose ids end in `_json_column` check this.
 
+## A JSON value in a list
+
+On a row whose JSON column lacks the key, CEL fails on `page.title`, and so on `page.title in [...]`: the SQL must give NULL there, so that `!` of it selects nothing either (see [`rows`](#rows)). `NULL = ANY(...)` and `NULL IN (SELECT ...)` are NULL on PostgreSQL, SQLite and DuckDB. On MySQL a column is wrapped in `JSON_ARRAY` (`basic/in_list`), and `JSON_ARRAY(NULL)` is `[null]`, which overlaps no list of strings, so `JSON_OVERLAPS` is false there and its `NOT` true. That is right for a column, whose NULL is CEL's `null` and is in no such list, and wrong for a missing key. So on MySQL a JSON value in a list is `v MEMBER OF(list)`, which is NULL when `v` is, with `v` read as text as a comparison with a string reads it: `page->>'$.title' MEMBER OF(JSON_ARRAY('home', 'test'))`, and negated `NOT (page->>'$.title' MEMBER OF(JSON_ARRAY('home', 'about')))`, which selects row 17 only on 8.0 and 8.4 (`json/json_in_list`, `json/json_not_in_list`). Before v0.12.1 both cases expected the `JSON_OVERLAPS` form, and `json/json_not_in_list` excepted MySQL from its rows.
+
 ## Lists on SQLite
 
 SQLite has no array type; a list is JSON text. It also has no function that joins two JSON arrays, and `||` joins their text: `json_array(1) || json_array(2, 3)` is `[1][2,3]`, which is not JSON. So on SQLite the concatenation of two lists, `a + b`, must fail with `unsupported-dialect-feature` (`operators/list_concat_in`, `operators/list_concat_literals_membership`, `operators/list_concat_columns_in`). Before v0.5.0 these cases did not assert SQLite.

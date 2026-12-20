@@ -461,7 +461,8 @@
     ids: [3]
 
 - id: json/json_in_list
-  note: A JSON value tested for membership in a literal list. On MySQL it is wrapped in JSON_ARRAY like a column (basic/in_list); on DuckDB the access is the left operand of = ANY and is parenthesized.
+  note: |-
+    A JSON value tested for membership in a literal list. On MySQL it is v MEMBER OF(list), which is NULL on a row with no title, where CEL fails, and not wrapped in JSON_ARRAY like a column (basic/in_list); see json/json_not_in_list and SPEC.md, "A JSON value in a list". Before v0.12.1 the case expected JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), JSON_ARRAY('home', 'test')), which selects the same rows here but not under a negation. On DuckDB the access is the left operand of = ANY and is parenthesized.
   cel: |-
     page.title in ["home", "test"]
   env: default
@@ -470,7 +471,7 @@
     postgresql: |-
       page->>'title' = ANY(ARRAY['home', 'test'])
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), JSON_ARRAY('home', 'test'))
+      page->>'$.title' MEMBER OF(JSON_ARRAY('home', 'test'))
     sqlite: |-
       json_extract(page, '$.title') IN (SELECT value FROM json_each(json_array('home', 'test')))
     duckdb: |-
@@ -1387,7 +1388,7 @@
 
 - id: json/json_not_in_list
   note: |-
-    Negated membership in a literal list. On OpenSearch NOT IN is a must_not query and selects every row with no title, where CEL fails; x IN (a, b) negated is x != a AND x != b (SPEC.md, "OpenSearch", "Negation"). Only row 17 has another title.
+    Negated membership in a literal list. Only row 17 has another title; on every other row but 1 and 3 there is no title, CEL fails, and the membership must be NULL so that its negation is NULL too. On MySQL JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), ...), the form for a column (basic/in_list), is false there, as JSON_ARRAY(NULL) is [null], and its negation selected every row with no title; v MEMBER OF(list) is NULL for a NULL v (SPEC.md, "A JSON value in a list"). Before v0.12.1 the case expected the JSON_OVERLAPS form on MySQL and excepted MySQL from its rows. On OpenSearch NOT IN is a must_not query and selects every row with no title; x IN (a, b) negated is x != a AND x != b (SPEC.md, "OpenSearch", "Negation").
   cel: |-
     !(page.title in ["home", "about"])
   env: default
@@ -1396,7 +1397,7 @@
     postgresql: |-
       NOT (page->>'title' = ANY(ARRAY['home', 'about']))
     mysql: |-
-      NOT (JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), JSON_ARRAY('home', 'about')))
+      NOT (page->>'$.title' MEMBER OF(JSON_ARRAY('home', 'about')))
     sqlite: |-
       NOT (json_extract(page, '$.title') IN (SELECT value FROM json_each(json_array('home', 'about'))))
     duckdb: |-
@@ -1410,9 +1411,6 @@
   rows:
     dataset: people
     ids: [17]
-    except:
-      mysql: |-
-        On a row with no title JSON_ARRAY(page->>'$.title') is [null], which overlaps neither value, so JSON_OVERLAPS is false and not NULL, and its negation selects every row with no title, where CEL fails. The other engines give NULL there and select row 17 only. The MySQL form of membership is the one basic/in_list expects; this case does not settle a NULL-preserving one.
 
 - id: json/json_array_objects_nested_path
   note: |-
