@@ -18,9 +18,9 @@ An implementation's own test run fails on any failure that is not listed as a ga
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
 | [Go](https://github.com/SPANDigital/cel2sql) | v0.11.0 | 1457 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.11.0 | 1243 | 7 | 0 | 209 | 85% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.11.0 | 1205 | 10 | 35 | 209 | 83% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.10.0 | 986 | 10 | 254 | 209 | 68% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.11.0 | 1452 | 7 | 0 | 0 | 100% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.11.0 | 1408 | 10 | 41 | 0 | 97% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.10.0 | 1402 | 10 | 47 | 0 | 96% |
 
 The suite has 217 cases and 1459 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -30,13 +30,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 216 | 216 | 216 | 208 | 169 |
-| mysql | 206 | 206 | 206 | 199 | 160 |
-| sqlite | 199 | 199 | 198 | 193 | 155 |
-| duckdb | 214 | 214 | 212 | 207 | 168 |
-| bigquery | 209 | 207 | 205 | 199 | 167 |
-| spark | 206 | 206 | 206 | 199 | 167 |
-| opensearch | 209 | 209 | - | - | - |
+| postgresql | 216 | 216 | 216 | 208 | 207 |
+| mysql | 206 | 206 | 206 | 199 | 198 |
+| sqlite | 199 | 199 | 198 | 193 | 193 |
+| duckdb | 214 | 214 | 212 | 207 | 206 |
+| bigquery | 209 | 207 | 205 | 199 | 198 |
+| spark | 206 | 206 | 206 | 199 | 198 |
+| opensearch | 209 | 209 | 209 | 203 | 202 |
 
 ## Cases that do not pass everywhere
 
@@ -60,45 +60,7 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
-| `json/json_field_access` |  |  |  | no object-types |
-| `json/json_nested_access` |  |  |  | no object-types |
-| `json/json_array_membership` |  |  |  | no object-types |
-| `json/json_has_field` |  |  |  | no object-types |
-| `json/json_field_access_right_of_and` |  |  |  | no object-types |
-| `json/json_field_access_in_or` |  |  |  | no object-types |
-| `json/json_field_access_right_of_equals` |  |  |  | no object-types |
-| `json/json_nested_access_right_of_and` |  |  |  | no object-types |
-| `json/json_has_nested_field` |  |  |  | no object-types |
-| `json/json_has_field_json_column` |  |  |  | no object-types |
-| `json/json_has_field_negated` |  |  |  | no object-types |
 | `json/json_int_compared_with_expression` |  | bigquery | bigquery | bigquery |
-| `json/json_array_exists` |  |  |  | no object-types |
-| `json/json_array_all` |  |  |  | no object-types |
-| `json/json_array_objects_has_nested` |  |  |  | no object-types |
-| `json/json_array_objects_has_nested_json_column` |  |  |  | no object-types |
-| `json/json_dyn_list_membership` |  |  |  | no object-types |
-| `json/json_dyn_nested_list_membership` |  |  |  | no object-types |
-| `json/json_dyn_nested_list_membership_json_column` |  |  |  | no object-types |
-| `json/json_dyn_list_exists` |  |  |  | no object-types |
-| `json/json_dyn_list_exists_json_column` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_exists` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_exists_json_column` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_has_nested` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_has_nested_json_column` |  |  |  | no object-types |
-| `json/json_array_untyped_membership` |  |  |  | no object-types |
-| `json/json_array_untyped_membership_json_column` |  |  |  | no object-types |
-| `json/json_array_untyped_exists` |  |  |  | no object-types |
-| `json/json_array_objects_number_comparison` |  |  |  | no object-types |
-| `json/json_array_objects_number_comparison_json_column` |  |  |  | no object-types |
-| `json/json_array_objects_number_arithmetic` |  |  |  | no object-types |
-| `json/json_array_objects_number_arithmetic_json_column` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_number_comparison` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_number_comparison_json_column` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_number_arithmetic` |  |  |  | no object-types |
-| `json/json_dyn_list_objects_number_arithmetic_json_column` |  |  |  | no object-types |
-| `json/json_number_divided_by_whole_double` |  |  |  | no object-types |
-| `json/json_array_objects_number_divided_by_whole_double` |  |  |  | no object-types |
-| `json/json_number_times_large_double` |  |  |  | no object-types |
 
 ### operators
 
