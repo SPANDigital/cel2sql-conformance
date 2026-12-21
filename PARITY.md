@@ -17,12 +17,12 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.14.1 | 2001 | 0 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.14.1 | 2001 | 0 | 0 | 0 | 100% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.14.1 | 2001 | 0 | 0 | 0 | 100% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.14.1 | 2001 | 0 | 0 | 0 | 100% |
 
-The suite has 281 cases and 1906 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
+The suite has 296 cases and 2001 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
 ## By dialect
 
@@ -30,13 +30,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 280 | 280 | 280 | 280 | 280 |
-| mysql | 270 | 270 | 270 | 270 | 270 |
-| sqlite | 262 | 262 | 262 | 262 | 262 |
-| duckdb | 278 | 278 | 278 | 278 | 278 |
-| bigquery | 273 | 273 | 273 | 273 | 273 |
-| spark | 270 | 270 | 270 | 270 | 270 |
-| opensearch | 273 | 273 | 273 | 273 | 273 |
+| postgresql | 295 | 295 | 295 | 295 | 295 |
+| mysql | 284 | 284 | 284 | 284 | 284 |
+| sqlite | 277 | 277 | 277 | 277 | 277 |
+| duckdb | 293 | 293 | 293 | 293 | 293 |
+| bigquery | 288 | 288 | 288 | 288 | 288 |
+| spark | 285 | 285 | 285 | 285 | 285 |
+| opensearch | 279 | 279 | 279 | 279 | 279 |
 
 ## Cases that do not pass everywhere
 
