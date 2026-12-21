@@ -557,7 +557,7 @@
     duckdb: |-
       NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(string_list) AS _t(x) WHERE x = 'unique') = 1 END)
     bigquery: |-
-      NOT ((SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1)
+      NOT (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
     spark: |-
       NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM EXPLODE(string_list) AS x WHERE x = 'unique') = 1 END)
   error:

@@ -192,3 +192,7 @@ product:
     - { id: 5, name: Shell, price: 2.0, metadata: { delta: -1, specs: { color: null, finishes: [] }, labels: [], variants: [] },
         attributes: { specs: { finishes: [] }, labels: [], variants: [{ color: Red, sku: { code: null }, qty: 3 }] }, tags: [],
         items: [{ sku: {}, qty: 9 }], parts: [{ sku: {}, qty: 9 }], keywords: [], aliases: [] }
+    # One item over 5 and one with no qty: CEL's exists() is true, and its
+    # exists_one() and all() fail.
+    - { id: 6, name: Mixed, price: 4.0, metadata: {}, attributes: {}, tags: [],
+        items: [{ qty: 7 }, { other: 2 }], parts: [{ qty: 7 }, { other: 2 }], keywords: [], aliases: [] }
