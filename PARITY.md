@@ -18,9 +18,9 @@ An implementation's own test run fails on any failure that is not listed as a ga
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
 | [Go](https://github.com/SPANDigital/cel2sql) | v0.14.0 | 1904 | 2 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.14.0 | 1899 | 7 | 0 | 0 | 100% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.14.0 | 1906 | 0 | 0 | 0 | 100% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.14.0 | 1906 | 0 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
 
 The suite has 281 cases and 1906 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -32,9 +32,9 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 |---|---:|---:|---:|---:|---:|
 | postgresql | 280 | 280 | 280 | 280 | 280 |
 | mysql | 270 | 270 | 270 | 270 | 270 |
-| sqlite | 262 | 262 | 261 | 262 | 262 |
-| duckdb | 278 | 278 | 276 | 278 | 278 |
-| bigquery | 273 | 271 | 269 | 273 | 273 |
+| sqlite | 262 | 262 | 262 | 262 | 262 |
+| duckdb | 278 | 278 | 278 | 278 | 278 |
+| bigquery | 273 | 271 | 273 | 273 | 273 |
 | spark | 270 | 270 | 270 | 270 | 270 |
 | opensearch | 273 | 273 | 273 | 273 | 273 |
 
@@ -42,38 +42,12 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 Each cell lists the dialects on which the implementation has a gap, or the capability it lacks. An empty cell means every unit of the case passes there. Dialects an implementation does not target are left out.
 
-### arrays
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `arrays/size_list` |  | bigquery |  |  |
-| `arrays/size_list_comparison` |  | bigquery |  |  |
-
-### comprehensions
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `comprehensions/filter_size` |  | bigquery |  |  |
-
-### json
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `json/json_int_compared_with_expression` |  | bigquery |  |  |
-
 ### strings
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
 | `strings/split_size` | bigquery |  |  |  |
 | `strings/split_literal_size` | bigquery |  |  |  |
-
-### timestamps
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `timestamps/interval_month` |  | sqlite, duckdb |  |  |
-| `timestamps/date_plus_interval` |  | duckdb |  |  |
 
 ## Gaps every implementation has
 
@@ -84,6 +58,6 @@ None.
 Each implementation's `gaps.yaml` gives the SQL it produced or the error the database returned:
 
 - [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 2 cases
-- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 6 cases
+- [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 0 cases
 - [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 0 cases
 - [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 0 cases
