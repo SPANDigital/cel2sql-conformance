@@ -228,20 +228,20 @@
 
 - id: regex/non_capturing_group_quantified
   note: |-
-    A quantified non-capturing group with no quantifier inside it. It is not a nested quantifier: the ? of (?: opens the group and quantifies nothing. Before v0.17.0 the Go, Java and .NET libraries refused it on every dialect, and the Python library on Spark. abcz holds ab. (?: is written ( where the libraries rewrite it (SPEC.md, "Rewriting regular expressions"); on Spark and OpenSearch it is passed unchanged.
+    A quantified non-capturing group with no quantifier inside it. It is not a nested quantifier: the ? of (?: opens the group and quantifies nothing. Before v0.17.0 the Go, Java and .NET libraries refused it on every dialect, and the Python library on Spark. abcz holds ab. (?: is passed unchanged on every dialect: PostgreSQL's ARE, MySQL's ICU, RE2 (DuckDB, BigQuery) and Java (Spark, OpenSearch) all read it. Before v0.17.0 the libraries wrote (?: as ( on PostgreSQL, MySQL, DuckDB and BigQuery (SPEC.md, "Rewriting regular expressions").
   cel: |-
     name.matches("(?:ab)+")
   env: default
   requires: [regex]
   sql:
     postgresql: |-
-      name ~ '(ab)+'
+      name ~ '(?:ab)+'
     mysql: |-
-      name REGEXP '(ab)+'
+      name REGEXP '(?:ab)+'
     duckdb: |-
-      regexp_matches(name, '(ab)+')
+      regexp_matches(name, '(?:ab)+')
     bigquery: |-
-      REGEXP_CONTAINS(name, '(ab)+')
+      REGEXP_CONTAINS(name, '(?:ab)+')
     spark: |-
       name RLIKE '(?:ab)+'
     opensearch: |-
@@ -267,20 +267,20 @@
 
 - id: regex/group_opening_in_bracket_expression
   note: |-
-    (?: inside a bracket expression is three members of the set, (, ? and :, not a group opening, and stays as it is. The group around it is a real opening, written ( where the libraries rewrite it (SPEC.md, "Rewriting regular expressions"). Rows 1, 2 and 3 begin with a colon, a parenthesis and a question mark. Replacing every (?: in the text, as the libraries did, gives ^([(]), which selects row 2 only.
+    (?: inside a bracket expression is three members of the set, (, ? and :, not a group opening, and the group around it is a real one; the pattern is passed unchanged on every dialect (SPEC.md, "Rewriting regular expressions"). Rows 1, 2 and 3 begin with a colon, a parenthesis and a question mark. Before v0.17.0 the libraries replaced every (?: in the text with ( on PostgreSQL, MySQL, DuckDB and BigQuery, which gives ^([(]) and selects row 2 only.
   cel: |-
     mark.matches("^(?:[(?:])")
   env: default
   requires: [regex]
   sql:
     postgresql: |-
-      mark ~ '^([(?:])'
+      mark ~ '^(?:[(?:])'
     mysql: |-
-      mark REGEXP '^([(?:])'
+      mark REGEXP '^(?:[(?:])'
     duckdb: |-
-      regexp_matches(mark, '^([(?:])')
+      regexp_matches(mark, '^(?:[(?:])')
     bigquery: |-
-      REGEXP_CONTAINS(mark, '^([(?:])')
+      REGEXP_CONTAINS(mark, '^(?:[(?:])')
     spark: |-
       mark RLIKE '^(?:[(?:])'
     opensearch: |-
@@ -293,7 +293,7 @@
 
 - id: regex/escaped_parenthesis_before_question_colon
   note: |-
-    \(?: is an escaped parenthesis made optional by ?, then a colon: it matches a string that begins with a colon or with (:. It is not a group opening and stays as it is (SPEC.md, "Rewriting regular expressions"). Row 1 begins with a colon; row 2 is a parenthesis alone. Replacing every (?: in the text, as the libraries did, gives ^\(, which selects row 2 and not row 1.
+    \(?: is an escaped parenthesis made optional by ?, then a colon: it matches a string that begins with a colon or with (:. The pattern is passed unchanged (SPEC.md, "Rewriting regular expressions"). Row 1 begins with a colon; row 2 is a parenthesis alone. Before v0.17.0 the libraries replaced every (?: in the text with ( on PostgreSQL, MySQL, DuckDB and BigQuery, which gives ^\( and selects row 2 and not row 1.
   cel: |-
     mark.matches("^\\(?:")
   env: default
@@ -319,7 +319,7 @@
 
 - id: regex/class_escape_in_bracket_expression
   note: |-
-    \d inside a bracket expression. Every engine reads it there, PostgreSQL's ARE too, so it is passed unchanged; outside a bracket expression PostgreSQL writes [[:digit:]] (regex/digit_class). Rewritten inside, as the libraries did, [\d-] became [[[:digit:]]-], the set of [ and the digits followed by the text ]-, which does not match 5 (PostgreSQL 16 and 17). 123 and 555-1234 are digits and hyphens only (SPEC.md, "Rewriting regular expressions").
+    \d inside a bracket expression. Every engine reads it there, PostgreSQL's ARE too, so it is passed unchanged; outside a bracket expression PostgreSQL writes [[:digit:]] (regex/digit_class). Before v0.17.0 the libraries rewrote it inside too, and [\d-] became [[[:digit:]]-], the set of [ and the digits followed by the text ]-, which does not match 5 (PostgreSQL 16 and 17). 123 and 555-1234 are digits and hyphens only (SPEC.md, "Rewriting regular expressions").
   cel: |-
     name.matches("^[\\d-]+$")
   env: default

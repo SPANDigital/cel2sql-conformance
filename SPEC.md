@@ -689,15 +689,17 @@ The cases do not cover `all()` or `exists_one()` over an empty list, which are t
 
 ## Rewriting regular expressions
 
-A CEL pattern is RE2. PostgreSQL, MySQL, DuckDB and BigQuery write a non-capturing group opening `(?:` as a plain `(`: `(?:ab)+` is `(ab)+` there, which matches the same strings. Spark and OpenSearch pass the pattern unchanged. On PostgreSQL the Perl class escapes outside a bracket expression take their POSIX forms: `\d` is `[[:digit:]]`, `\D` `[^[:digit:]]`, `\w` `[[:alnum:]_]`, `\W` `[^[:alnum:]_]`, `\s` `[[:space:]]`, `\S` `[^[:space:]]`, `\b` `\y` (`regex/digit_class`, `regex/word_class`, `regex/word_boundary`).
+A CEL pattern is RE2. It is passed to the engine as it is written, with one exception: on PostgreSQL the Perl class escapes take their POSIX forms, `\d` `[[:digit:]]`, `\D` `[^[:digit:]]`, `\w` `[[:alnum:]_]`, `\W` `[^[:alnum:]_]`, `\s` `[[:space:]]`, `\S` `[^[:space:]]` and `\b` `\y` (`regex/digit_class`, `regex/word_class`, `regex/word_boundary`). A leading `(?i)` is handled as in `regex/case_insensitive_flag`, and OpenSearch wraps the pattern ([OpenSearch](#regular-expressions)).
 
-A rewrite applies only where the text is what it rewrites. The pattern is read from left to right, and three things are copied as they stand:
+A non-capturing group `(?:...)` is passed unchanged on every dialect: PostgreSQL's ARE, MySQL's ICU, RE2 (DuckDB, BigQuery) and Java (Spark, OpenSearch) all read it (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, DuckDB 1.4.5, 1.5.6 and 2.0.0). `(?:ab)+` is `name ~ '(?:ab)+'` on PostgreSQL (`regex/non_capturing_group_quantified`).
 
-- **An escape**, a backslash and the character after it, but for the class escapes PostgreSQL rewrites: `\(?:` is an optional `(` and then `:`, not a group, and stays `\(?:` (`regex/escaped_parenthesis_before_question_colon`); `\\d` is a backslash and then `d`.
-- **A bracket expression**, from `[` to the `]` that closes it, where a `]` right after the `[` or after `[^` is a member, and so is a class such as `[:alpha:]`: `[(?:]` is the set of `(`, `?` and `:`, and stays as it is (`regex/group_opening_in_bracket_expression`). A class escape inside one is read by every engine, PostgreSQL's ARE included, and is not rewritten: `[\d-]` stays `[\d-]`, where `[[[:digit:]]-]` is a set of `[` and the digits followed by the text `]-`, and does not match `5` (PostgreSQL 16 and 17; `regex/class_escape_in_bracket_expression`).
+PostgreSQL's rewrite applies only where the text is a class escape. The pattern is read from left to right, and three things are copied as they stand:
+
+- **An escape** other than a class escape, a backslash and the character after it: `\\d` is a backslash and then `d`, and stays `\\d`.
+- **A bracket expression**, from `[` to the `]` that closes it, where a `]` right after the `[` or after `[^` is a member, and so is a class such as `[:alpha:]`. A class escape inside one is read by every engine, PostgreSQL's ARE included, and is not rewritten: `[\d-]` stays `[\d-]`, where `[[[:digit:]]-]` is a set of `[` and the digits followed by the text `]-`, and does not match `5` (PostgreSQL 16 and 17; `regex/class_escape_in_bracket_expression`).
 - **Quoted text**, from `\Q` to `\E` or the end of the pattern.
 
-Replacing every `(?:` and `\d` in the text, as the libraries did before v0.17.0, changed these patterns.
+Before v0.17.0 the libraries replaced every `(?:` in the text with `(` on PostgreSQL, MySQL, DuckDB and BigQuery, and every class escape on PostgreSQL. That changed patterns in which the text is not a group or a class escape: `[(?:]` is the set of `(`, `?` and `:`, and became `[(]` (`regex/group_opening_in_bracket_expression`); `\(?:` is an optional `(` and then `:`, and became `\(` (`regex/escaped_parenthesis_before_question_colon`); and `[\d-]` became `[[[:digit:]]-]`.
 
 **Patterns that are refused.** A pattern whose group is quantified and holds a quantifier, such as `(a+)+` or `(?:a+)+`, can backtrack catastrophically on engines that backtrack, and conversion must fail with `invalid-regex` on every dialect that has regular expressions (`regex/nested_quantifier_in_non_capturing_group`). The `?` of `(?:` and of `(?i)` opens a group and is not a quantifier: `(?:ab)+` holds none and converts (`regex/non_capturing_group_quantified`). Before v0.17.0 no case covered either, and the Go, Java and .NET libraries refused `(?:ab)+`, and the Python library refused it on Spark.
 
