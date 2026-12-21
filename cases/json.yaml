@@ -153,7 +153,7 @@
 
 - id: json/json_access_negated
   note: |-
-    NOT page->>'title' = 'test' fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). With the comparison in parentheses the access begins a group, and needs none of its own. Rows without a title are not selected: CEL fails on a missing key, and NOT NULL is NULL. On OpenSearch NOT (page.title = 'test') selected every row with no title until v0.11.0, because NOT is a must_not query; the negation is pushed into the comparison, whose != does not select a missing field (SPEC.md, "OpenSearch").
+    NOT page->>'title' = 'test' fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). With the comparison in parentheses the access begins a group, and needs none of its own. Rows without a title are not selected: CEL fails on a missing key, and NOT NULL is NULL. On OpenSearch NOT (page.title = 'test') selected every row with no title until v0.11.0, because NOT is a must_not query; the negation is pushed into the comparison, whose != does not select a missing field (SPEC.md, "OpenSearch"). From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !(page.title == "test")
   env: default
@@ -385,7 +385,7 @@
 
 - id: json/json_has_field_negated
   note: |-
-    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
+    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has no brand either.
   cel: '!has(product.metadata.brand)'
   env: product
   requires: [object-types, json]
@@ -710,7 +710,7 @@
 
 - id: json/json_array_all
   note: |-
-    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists.
+    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists. Row 6, from v0.16.0, has no tags either.
   cel: |-
     product.tags.all(t, t != "toys")
   env: product
@@ -1097,7 +1097,7 @@
 
 - id: json/json_array_objects_number_comparison
   note: |-
-    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
   cel: product.items.exists(i, i.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1121,7 +1121,7 @@
 
 - id: json/json_array_objects_number_comparison_json_column
   note: |-
-    As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
   cel: product.parts.exists(p, p.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1389,7 +1389,7 @@
 
 - id: json/json_not_in_list
   note: |-
-    Negated membership in a literal list. Only row 17 has another title; on every other row but 1 and 3 there is no title, CEL fails, and the membership must be NULL so that its negation is NULL too. On MySQL JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), ...), the form for a column (basic/in_list), is false there, as JSON_ARRAY(NULL) is [null], and its negation selected every row with no title; v MEMBER OF(list) is NULL for a NULL v (SPEC.md, "A JSON value in a list"). Before v0.12.1 the case expected the JSON_OVERLAPS form on MySQL and excepted MySQL from its rows. On OpenSearch NOT IN is a must_not query and selects every row with no title; x IN (a, b) negated is x != a AND x != b (SPEC.md, "OpenSearch", "Negation").
+    Negated membership in a literal list. Only row 17 has another title; on every other row but 1 and 3 there is no title, CEL fails, and the membership must be NULL so that its negation is NULL too. On MySQL JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), ...), the form for a column (basic/in_list), is false there, as JSON_ARRAY(NULL) is [null], and its negation selected every row with no title; v MEMBER OF(list) is NULL for a NULL v (SPEC.md, "A JSON value in a list"). Before v0.12.1 the case expected the JSON_OVERLAPS form on MySQL and excepted MySQL from its rows. On OpenSearch NOT IN is a must_not query and selects every row with no title; x IN (a, b) negated is x != a AND x != b (SPEC.md, "OpenSearch", "Negation"). From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !(page.title in ["home", "about"])
   env: default
@@ -1734,7 +1734,7 @@
 
 - id: json/json_value_not_in_empty_list
   note: |-
-    Negated membership of a JSON value in an empty literal list. x in [] is false whatever x is (SPEC.md, "Empty lists"), but where page has no title CEL fails on page.title itself, so NOT FALSE selected every row. Below a NOT, a value that may be missing is guarded: CASE WHEN <value> IS NOT NULL THEN FALSE END (SPEC.md, "Missing keys and JSON null"). On OpenSearch the negation is pushed down to IS NOT NULL, which selects a present title; page's values are strings, which are indexed.
+    Negated membership of a JSON value in an empty literal list. x in [] is false whatever x is (SPEC.md, "Empty lists"), but where page has no title CEL fails on page.title itself, so NOT FALSE selected every row. Below a NOT, a value that may be missing is guarded: CASE WHEN <value> IS NOT NULL THEN FALSE END (SPEC.md, "Missing keys and JSON null"). On OpenSearch the negation is pushed down to IS NOT NULL, which selects a present title; page's values are strings, which are indexed. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: '!(page.title in [])'
   env: default
   requires: [json]
@@ -2336,7 +2336,7 @@
 
 - id: json/json_array_objects_exists_equals_true
   note: |-
-    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression").
+    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
   cel: product.items.exists(i, i.qty > 5) == true
   env: product
   requires: [object-types, json]
@@ -2440,7 +2440,7 @@
 
 - id: json/json_ternary_missing_key
   note: |-
-    A conditional whose condition reads a JSON key that may be missing. CEL fails on every row without a title, and the condition is NULL there; CASE WHEN ... ELSE 0 END made it 0 and selected them all. CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL there (SPEC.md, "Conditionals"). On DuckDB the access is not first in a condition, and is parenthesized (SPEC.md, "JSON access on DuckDB"). Rows 3 and 17 have a title that is not home.
+    A conditional whose condition reads a JSON key that may be missing. CEL fails on every row without a title, and the condition is NULL there; CASE WHEN ... ELSE 0 END made it 0 and selected them all. CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL there (SPEC.md, "Conditionals"). On DuckDB the access is not first in a condition, and is parenthesized (SPEC.md, "JSON access on DuckDB"). Rows 3 and 17 have a title that is not home. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     (page.title == "home" ? 1 : 0) == 0
   env: default
@@ -2493,7 +2493,7 @@
 
 - id: json/json_array_objects_exists_equals_false_negated
   note: |-
-    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists().
+    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5, and so does row 6, whose other item has no qty: exists() is true there, as one element is; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists().
   cel: '!(product.items.exists(i, i.qty > 5) == false)'
   env: product
   requires: [object-types, json]

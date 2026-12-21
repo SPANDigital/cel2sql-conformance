@@ -364,7 +364,7 @@
 
 - id: operators/not_or_pushed_down
   note: |-
-    A negated disjunction is a conjunction of the negations. On OpenSearch the negation is pushed down: age >= 18 AND page.title != 'home'. NOT (age < 18 OR page.title = 'home') selects every row of 18 and over with no title, where CEL fails (SPEC.md, "OpenSearch", "Negation"). Only rows 3 (about) and 17 (test) have a title other than home.
+    A negated disjunction is a conjunction of the negations. On OpenSearch the negation is pushed down: age >= 18 AND page.title != 'home'. NOT (age < 18 OR page.title = 'home') selects every row of 18 and over with no title, where CEL fails (SPEC.md, "OpenSearch", "Negation"). Only rows 3 (about) and 17 (test) have a title other than home. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !(age < 18 || page.title == "home")
   env: default
@@ -390,7 +390,7 @@
 
 - id: operators/not_and_operand_of_and
   note: |-
-    A negated conjunction as an operand of AND. On OpenSearch the negation pushed down is a disjunction, which is written in parentheses: (age < 18 OR page.title != 'home') AND name != 'Bob'. Without them AND binds first, and age < 18 OR (page.title != 'home' AND name != 'Bob') selects row 2, Bob, who is 17 (SPEC.md, "OpenSearch", "Negation").
+    A negated conjunction as an operand of AND. On OpenSearch the negation pushed down is a disjunction, which is written in parentheses: (age < 18 OR page.title != 'home') AND name != 'Bob'. Without them AND binds first, and age < 18 OR (page.title != 'home' AND name != 'Bob') selects row 2, Bob, who is 17 (SPEC.md, "OpenSearch", "Negation"). From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !(age >= 18 && page.title == "home") && name != "Bob"
   env: default

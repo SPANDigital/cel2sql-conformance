@@ -939,7 +939,7 @@
 
 - id: strings/starts_with_negated
   note: |-
-    On OpenSearch a negated function comparison takes the inverse operator: LOCATE('h', page.title) != 1. A function of a missing field is NULL, which no comparison selects, as CEL selects no row without a title; NOT LOCATE('h', page.title) = 1 is a must_not query and selects them (SPEC.md, "OpenSearch", "Negation"). Rows 3 (about) and 17 (test) are selected; row 1 is home.
+    On OpenSearch a negated function comparison takes the inverse operator: LOCATE('h', page.title) != 1. A function of a missing field is NULL, which no comparison selects, as CEL selects no row without a title; NOT LOCATE('h', page.title) = 1 is a must_not query and selects them (SPEC.md, "OpenSearch", "Negation"). Rows 3 (about) and 17 (test) are selected; row 1 is home. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !page.title.startsWith("h")
   env: default
@@ -965,7 +965,7 @@
 
 - id: strings/contains_negated
   note: |-
-    As strings/starts_with_negated, with contains(): LOCATE('o', page.title) > 0 negated is LOCATE('o', page.title) <= 0 on OpenSearch (SPEC.md, "OpenSearch", "Negation"). Only row 17, test, has a title without an o.
+    As strings/starts_with_negated, with contains(): LOCATE('o', page.title) > 0 negated is LOCATE('o', page.title) <= 0 on OpenSearch (SPEC.md, "OpenSearch", "Negation"). Only row 17, test, has a title without an o. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !page.title.contains("o")
   env: default
