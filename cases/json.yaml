@@ -175,7 +175,7 @@
       page.title != 'test'
   rows:
     dataset: people
-    ids: [1, 3]
+    ids: [1, 3, 27]
 
 - id: json/json_access_right_of_equals
   note: |-
@@ -553,23 +553,23 @@
 
 - id: json/json_int_compared_with_expression
   note: |-
-    A JSON number compared with an expression that is not a literal. It is written in the same numeric form as when it is compared with a literal (json/json_int_comparison; see SPEC.md, "JSON numbers"). Uncast, PostgreSQL has no = for integer and text ("operator does not exist: integer = text"), and BigQuery none for INT64 and STRING. Row 3 has one string and one equals 1.
+    A JSON number compared with an expression that is not a literal. It is written in the same numeric form as when it is compared with a literal (json/json_int_comparison; see SPEC.md, "JSON numbers"). Uncast, PostgreSQL has no = for integer and text ("operator does not exist: integer = text"), and BigQuery none for INT64 and STRING. Row 3 has one string and one equals 1. Before v0.16.0 the case expected COALESCE(..., 0) around the length of the list on every dialect but BigQuery, with ARRAY_LENGTH(..., 1) on PostgreSQL; the length of a NULL list is NULL (SPEC.md, "NULL list columns"). Row 28's string_list is NULL and its map has no one, so CEL fails there either way.
   cel: size(string_list) == string_int_map.one
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      COALESCE(ARRAY_LENGTH(string_list, 1), 0) = (string_int_map->>'one')::numeric
+      CARDINALITY(string_list) = (string_int_map->>'one')::numeric
     mysql: |-
-      COALESCE(JSON_LENGTH(string_list), 0) = (string_int_map->>'$.one') + 0
+      JSON_LENGTH(string_list) = (string_int_map->>'$.one') + 0
     sqlite: |-
-      COALESCE(json_array_length(string_list), 0) = (json_extract(string_int_map, '$.one')) + 0
+      json_array_length(string_list) = (json_extract(string_int_map, '$.one')) + 0
     duckdb: |-
-      COALESCE(array_length(string_list), 0) = (string_int_map->>'one')::DOUBLE
+      array_length(string_list) = (string_int_map->>'one')::DOUBLE
     bigquery: |-
       ARRAY_LENGTH(string_list) = CAST(JSON_VALUE(string_int_map, '$.one') AS FLOAT64)
     spark: |-
-      COALESCE(size(string_list), 0) = (get_json_object(string_int_map, '$.one')) + 0
+      size(string_list) = (get_json_object(string_int_map, '$.one')) + 0
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1411,7 +1411,7 @@
       page.title != 'home' AND page.title != 'about'
   rows:
     dataset: people
-    ids: [17]
+    ids: [17, 27]
 
 - id: json/json_array_objects_nested_path
   note: |-
@@ -1754,7 +1754,7 @@
     opensearch: page.title IS NOT NULL
   rows:
     dataset: people
-    ids: [1, 3, 17]
+    ids: [1, 3, 17, 27]
 
 - id: json/json_field_equals_negated_null
   note: |-
@@ -2462,7 +2462,7 @@
       (CASE page.title = 'home' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
   rows:
     dataset: people
-    ids: [3, 17]
+    ids: [3, 17, 27]
 
 - id: json/json_ternary_json_null
   note: |-
