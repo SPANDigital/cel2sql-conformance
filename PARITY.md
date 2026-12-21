@@ -21,6 +21,7 @@ An implementation's own test run fails on any failure that is not listed as a ga
 | [Python](https://github.com/SPANDigital/pycel2sql) | v0.16.0 | 2180 | 0 | 0 | 0 | 100% |
 | [Java](https://github.com/SPANDigital/cel2sql4j) | v0.16.0 | 2180 | 0 | 0 | 0 | 100% |
 | [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.16.0 | 2180 | 0 | 0 | 0 | 100% |
+| [Rust](https://github.com/SPANDigital/cel2sql-rs) | v0.16.0 | 2180 | 0 | 0 | 0 | 100% |
 
 The suite has 322 cases and 2180 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -28,15 +29,15 @@ The suite has 322 cases and 2180 units. "Passing" is the share of all units, so 
 
 Units that pass, out of the units the suite asserts on that dialect. A dash means the implementation does not target the dialect.
 
-| Dialect | Units | Go | Python | Java | .NET |
-|---|---:|---:|---:|---:|---:|
-| postgresql | 321 | 321 | 321 | 321 | 321 |
-| mysql | 310 | 310 | 310 | 310 | 310 |
-| sqlite | 303 | 303 | 303 | 303 | 303 |
-| duckdb | 319 | 319 | 319 | 319 | 319 |
-| bigquery | 314 | 314 | 314 | 314 | 314 |
-| spark | 310 | 310 | 310 | 310 | 310 |
-| opensearch | 303 | 303 | 303 | 303 | 303 |
+| Dialect | Units | Go | Python | Java | .NET | Rust |
+|---|---:|---:|---:|---:|---:|---:|
+| postgresql | 321 | 321 | 321 | 321 | 321 | 321 |
+| mysql | 310 | 310 | 310 | 310 | 310 | 310 |
+| sqlite | 303 | 303 | 303 | 303 | 303 | 303 |
+| duckdb | 319 | 319 | 319 | 319 | 319 | 319 |
+| bigquery | 314 | 314 | 314 | 314 | 314 | 314 |
+| spark | 310 | 310 | 310 | 310 | 310 | 310 |
+| opensearch | 303 | 303 | 303 | 303 | 303 | 303 |
 
 ## Cases that do not pass everywhere
 
@@ -54,3 +55,4 @@ Each implementation's `gaps.yaml` gives the SQL it produced or the error the dat
 - [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 0 cases
 - [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 0 cases
 - [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 0 cases
+- [Rust](https://github.com/SPANDigital/cel2sql-rs/blob/main/conformance/gaps.yaml): 0 cases
