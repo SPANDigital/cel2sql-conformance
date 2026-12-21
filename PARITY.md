@@ -17,7 +17,7 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.14.0 | 1904 | 2 | 0 | 0 | 100% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
 | [Python](https://github.com/SPANDigital/pycel2sql) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
 | [Java](https://github.com/SPANDigital/cel2sql4j) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
 | [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.14.1 | 1906 | 0 | 0 | 0 | 100% |
@@ -34,20 +34,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 | mysql | 270 | 270 | 270 | 270 | 270 |
 | sqlite | 262 | 262 | 262 | 262 | 262 |
 | duckdb | 278 | 278 | 278 | 278 | 278 |
-| bigquery | 273 | 271 | 273 | 273 | 273 |
+| bigquery | 273 | 273 | 273 | 273 | 273 |
 | spark | 270 | 270 | 270 | 270 | 270 |
 | opensearch | 273 | 273 | 273 | 273 | 273 |
 
 ## Cases that do not pass everywhere
 
 Each cell lists the dialects on which the implementation has a gap, or the capability it lacks. An empty cell means every unit of the case passes there. Dialects an implementation does not target are left out.
-
-### strings
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `strings/split_size` | bigquery |  |  |  |
-| `strings/split_literal_size` | bigquery |  |  |  |
 
 ## Gaps every implementation has
 
@@ -57,7 +50,7 @@ None.
 
 Each implementation's `gaps.yaml` gives the SQL it produced or the error the database returned:
 
-- [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 2 cases
+- [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 0 cases
 - [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 0 cases
 - [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 0 cases
 - [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 0 cases
