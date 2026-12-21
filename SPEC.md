@@ -340,6 +340,8 @@ The split of a NULL string is NULL on each of them, and so is its length. CEL fa
 
 **The empty string and the empty delimiter.** CEL's `"".split(d)` is `[""]`, of size 1, and `s.split("")` is the characters of `s`. `STRING_TO_ARRAY('', d)` is `{}`, and `STRING_TO_ARRAY(s, '')` is `{s}` (PostgreSQL 16 and 17), so PostgreSQL splits with `regexp_split_to_array`, whose pattern `'***=' || d` begins with the director `***=`, which makes the rest of the pattern a literal string: no character of `d` is special, and an empty `d` splits `s` into its characters. It gives `{""}` for an empty string (`strings/split_empty_string`) and the characters for an empty delimiter (`strings/split_empty_delimiter`), as CEL does. The delimiter is concatenated, not folded into the pattern, so that it is written, and bound, as it is elsewhere: `regexp_split_to_array(name, '***=' || $1)`. DuckDB's `STRING_SPLIT` gives `['']` and the characters (1.4.5, 1.5.6 and 2.0.0), and BigQuery's `SPLIT` splits an empty delimiter into characters by its documentation. One split still differs: `"".split("")` is `[]` in CEL, and `{""}` on PostgreSQL and `['']` on DuckDB; no case covers it. Spark's `split` takes a regular expression, and its documentation does not say what an empty one gives, so `strings/split_empty_delimiter` does not assert Spark.
 
+**The delimiter on Spark.** CEL's delimiter is a string, and Spark's `split` takes a Java regular expression (Spark SQL built-in functions, split): `split('bob@example.com', '.')` is sixteen empty strings on Spark 3.5.3. So on Spark a literal delimiter is written with a backslash before each character of `\^$.|?*+()[]{}`, and then as any string literal: `"a.b".split(".")` is `split(name, '\\.')`, the pattern `\.`, which splits `bob@example.com` into two (Spark 3.5.3). In the parameterized conversion the escaped text is the bound value, `\.`, so it differs from the value bound on the other dialects (`strings/split_regex_metacharacter`, `strings/split_regex_metacharacter_parameterized`). A delimiter that is not a literal cannot be escaped, and conversion must fail on Spark with `unsupported-dialect-feature` (`strings/split_delimiter_not_literal`). This holds with a limit too: `split(name, '\\.', 2)`. The other dialects take the delimiter as text: PostgreSQL's `'***='` makes the rest of its pattern literal, and DuckDB's `STRING_SPLIT` (1.4.5, 1.5.6, 2.0.0) and BigQuery's `SPLIT` (by its documentation) take a literal delimiter; a delimiter held in a column is passed as it is there. Before v0.17.0 no case split at a metacharacter or at a delimiter that is not a literal.
+
 Before v0.16.0 the split was `STRING_TO_ARRAY(s, d)` on PostgreSQL, and the cases beginning `strings/split_` expected it; no title or name in the fixtures was empty, and no case split at an empty delimiter. Their rows are the same.
 
 **A limit.** `s.split(d, n)` gives at most `n` pieces, the last of them holding the rest of the string; a limit of 0 gives the empty list, 1 the string itself as the only element, and a negative limit is no limit (cel-go, `ext/README.md`, Split; Go's `strings.SplitN`). `"run test now".split(" ", 2)` is `["run", "test now"]`. The limit decides the form, so it must be an integer literal, and it is written into the SQL as a number, never bound as a parameter. With `A` the split without a limit, as above, and `n` a literal:
@@ -371,6 +373,55 @@ A limit that is not a literal decides at run time which of the forms is right, a
 The cases are those beginning `strings/split_limit`. Before v0.15.0 no case gave a limit.
 
 Before v0.14.1 `strings/split_size` and `strings/split_literal_size` expected `COALESCE(..., 0)` around the length on PostgreSQL, DuckDB, BigQuery and Spark, with `ARRAY_LENGTH(..., 1)` on PostgreSQL. No name in the fixtures is NULL, and their rows are the same.
+
+## Joining a list
+
+`l.join(d)` is `ARRAY_TO_STRING(l, d, '')` on PostgreSQL, `ARRAY_TO_STRING(l, d)` on DuckDB and BigQuery and `array_join(l, d)` on Spark (`strings/join`). MySQL has no function that joins the elements of a JSON array, and `join()` must fail there with `unsupported-dialect-feature`: `JSON_UNQUOTE(l)` is the JSON text of the list, `["admin", "dev"]`, whatever the delimiter, and `GROUP_CONCAT` over `JSON_TABLE` truncates its result at `group_concat_max_len`, 1024 bytes by default, and is NULL for an empty list, whose join is the empty string. Before v0.17.0 `strings/join` did not assert MySQL. SQLite is not asserted.
+
+## `double()`
+
+`double(x)` is a cast to the dialect's double type:
+
+| Dialect | `double(x)` |
+|---|---|
+| postgresql | `CAST(x AS DOUBLE PRECISION)` |
+| mysql | `CAST(x AS DOUBLE)` |
+| sqlite | `CAST(x AS REAL)` |
+| duckdb, spark, opensearch | `CAST(x AS DOUBLE)` |
+| bigquery | `CAST(x AS FLOAT64)` |
+
+On MySQL `CAST(x AS DECIMAL)` is `DECIMAL(10, 0)`, which rounds: `CAST('1.5' AS DECIMAL)` is 2 (8.0 and 8.4). `DOUBLE` as a cast target needs MySQL 8.0.17 or later, which every tested version is. See `casts/cast_double_string` and `casts/cast_double_int`; before v0.17.0 no case used `double()`.
+
+CEL's `double()` of a string that is not a number fails. On PostgreSQL and DuckDB the cast fails the whole query, and on SQLite and MySQL it gives 0 (MySQL with a warning). No case covers it.
+
+## Timestamp literals
+
+`timestamp(s)` of a string literal is `CAST(s AS TIMESTAMP WITH TIME ZONE)` on PostgreSQL, `CAST(s AS TIMESTAMPTZ)` on DuckDB and `CAST(s AS TIMESTAMP)` on BigQuery, Spark and OpenSearch, whatever its fraction of a second. On MySQL and SQLite the form depends on the fraction:
+
+| Literal | mysql | sqlite |
+|---|---|---|
+| a whole second, or a fraction of zeros only | `CAST(s AS DATETIME)` | `datetime(s)` |
+| a fraction of up to three digits, not all zeros | `CAST(s AS DATETIME(6))` | `strftime('%Y-%m-%d %H:%M:%f', s)` |
+| a fraction of four to six digits | `CAST(s AS DATETIME(6))` | fails with `unsupported-dialect-feature` |
+
+Trailing zeros do not count as digits: `.500` has one, and `.000` none. MySQL's `CAST(s AS DATETIME)` is `DATETIME(0)`, which rounds the fraction (`07.500` becomes `08`, 8.0 and 8.4); SQLite's `datetime()` drops it. Either way `created_at == timestamp("2024-03-08T15:25:07.123Z")` selected nothing (`timestamps/timestamp_literal_milliseconds`), and `getMilliseconds()` of the literal was 0 (`timestamps/timestamp_literal_getMilliseconds`). SQLite holds a timestamp as text: `strftime`'s `%f` writes seconds with three decimals, and keeps only milliseconds, so a finer literal would compare as another instant (`timestamps/timestamp_literal_microseconds`). It also writes `.000` for a whole second, whose text then equals no stored whole second, `2024-01-01 10:00:00`; so a whole second keeps `datetime()` (`timestamps/timestamp_literal_zero_fraction`). The fixtures store a SQLite timestamp without a fraction when it has none, as `datetime()` writes it, and with the digits it has otherwise.
+
+The rule is for a literal. `timestamp(x)` of a string that is not a literal keeps `CAST(x AS DATETIME)` on MySQL and `datetime(x)` on SQLite, which drop or round a fraction in `x`; the form cannot depend on a value known only when the query runs, and `%f` would break equality with every whole second stored. No case covers it. A fraction finer than a microsecond is not covered on any dialect. Before v0.17.0 no timestamp literal had a fraction.
+
+## Computed list indexes
+
+`l[i]` with an index that is not an integer literal is, with `i` written as any expression:
+
+| Dialect | `[10, 20, 30][i]` |
+|---|---|
+| postgresql | `(ARRAY[10, 20, 30])[i + 1]` |
+| mysql | `JSON_EXTRACT(JSON_ARRAY(10, 20, 30), CONCAT('$[', i, ']'))` |
+| sqlite | `json_extract(json_array(10, 20, 30), '$[' \|\| (i) \|\| ']')` |
+| duckdb | `[10, 20, 30][i + 1]` |
+| bigquery | `[10, 20, 30][OFFSET(i)]` |
+| spark | `array(10, 20, 30)[i]` |
+
+On SQLite `||` binds more tightly than every other binary operator, so the index is always in parentheses: `'$[' || json_array_length(string_list) + 1 || ']'` is `('$[' || ...) + (1 || ']')`, a number, and `json_extract` fails ("bad JSON path"). On the other dialects the index is an operand of its own (an argument of `CONCAT`, or the inside of a subscript or of `OFFSET`) and needs none. OpenSearch has no list index, and it fails with `unsupported-dialect-feature`. See `arrays/list_index_computed`; before v0.17.0 no case had a computed index.
 
 ## JSON access on DuckDB
 
@@ -532,6 +583,7 @@ The value is read as JSON, with `->` for its last step, as `has()` reads it; a m
 
 **BigQuery and Spark** cannot be run here. Their text follows the same rules, written by analogy from their documentation and checked as text only:
 
+- `has()` is `JSON_QUERY(x, '$.k') IS NOT NULL` on BigQuery and `array_contains(json_object_keys(x), 'k')` on Spark ([`has()` on BigQuery and Spark](#has-on-bigquery-and-spark)).
 - The list guard tests the list as the form reads it: `JSON_QUERY(x, '$.k') IS NOT NULL` on BigQuery, whose `x IN UNNEST(NULL)` is false; `get_json_object(x, '$.k') IS NOT NULL` on Spark, around `EXISTS (... EXPLODE(from_json(...)) ...)` and `NOT EXISTS`. Spark's membership, `array_contains`, is NULL when the array or the value is NULL (Spark SQL built-in functions), and like MySQL's is not guarded.
 - `exists()` and `all()` over a list of objects are `TRUE IN (SELECT p FROM UNNEST(JSON_QUERY_ARRAY(...)) AS v)` and `FALSE NOT IN (...)` on BigQuery, and the same over `EXPLODE(from_json(..., 'ARRAY<STRING>')) AS v` on Spark.
 - The JSON null test is `JSON_TYPE(JSON_QUERY(x, '$.k')) = 'null'` on BigQuery, which assumes a `JSON` column, since `JSON_TYPE` takes `JSON`. On Spark it is `is_variant_null(variant_get(parse_json(x), '$.k'))` (Spark 4.0 or later), which is true for a JSON null and false, not NULL, for a missing key: the `CASE` then takes the `ELSE`, which is NULL there. For an element of a list it is `variant_get(parse_json(v), '$.color')`.
@@ -540,6 +592,20 @@ The value is read as JSON, with `->` for its last step, as `has()` reads it; a m
 **OpenSearch** cannot tell a missing list from an empty one, both having no values, nor a JSON null from a missing key ([`has()`](#has)). So `!` of membership or `exists()` over a list read from a JSON key, `all()`, and `==` or `in` of a `dyn` value away from the top, or its `!=`, fail with `unsupported-dialect-feature` there. A value of a `map<K,V>` variable is indexed, and `!(page.title in [])` is pushed down to `page.title IS NOT NULL`.
 
 Before v0.13.0 the suite did not state these rules. Two cases changed: `json/json_list_size` lost its `COALESCE` on PostgreSQL, MySQL, SQLite, DuckDB and Spark, and `json/json_array_objects_exists_negated` became `NOT (TRUE IN (...))` on every dialect but OpenSearch. Both old texts selected the right rows only because of the data or a guard in the CEL.
+
+## `has()` on BigQuery and Spark
+
+`has()` on a field of a JSON value is true for a key whose value is JSON null ([Missing keys and JSON null](#missing-keys-and-json-null)), and the test must tell such a key from a missing one. `JSON_VALUE(x, '$.k') IS NOT NULL` and `get_json_object(x, '$.k') IS NOT NULL` do not: both give SQL NULL for a JSON null.
+
+| Dialect | `has(x.k)` | `has(x.a.b)` |
+|---|---|---|
+| bigquery | `JSON_QUERY(x, '$.k') IS NOT NULL` | `JSON_QUERY(x, '$.a.b') IS NOT NULL` |
+| spark | `array_contains(json_object_keys(x), 'k')` | `array_contains(json_object_keys(get_json_object(x, '$.a')), 'b')` |
+
+- **BigQuery.** On a `JSON` value `JSON_QUERY` gives the JSON value `null` for a JSON null, which is not SQL NULL, and SQL NULL for a missing key; on a JSON-formatted `STRING` it gives SQL NULL for both (GoogleSQL JSON functions, `JSON_QUERY`: `JSON_QUERY(JSON '{"a": null}', "$.a")` is JSON `'null'`, `"$.b"` SQL NULL). The form assumes a `JSON` column, as the JSON null test does below, and as the list guard does already. `JSON_KEYS` would also serve, but it lists the keys of nested objects too, by path.
+- **Spark.** `json_object_keys` gives the keys of the outermost object, a key whose value is null among them, and NULL when its argument is not an object or is NULL. For a path, the keys are those of the parent, read with `get_json_object`, which gives an object as its JSON text. On Spark 3.5.3, over the rows of the `product` table, `array_contains(json_object_keys(product.metadata), 'brand')` selects rows 1, 2 and 4, its `NOT` rows 3 and 5, and `array_contains(json_object_keys(get_json_object(product.metadata, '$.specs')), 'color')` rows 1, 2 and 5. A missing parent makes the test NULL, which is CEL's error.
+
+`!has()` is `NOT` of the form (`json/json_has_field_negated`). Under a comprehension over a list of objects the iteration variable takes the place of the column, as on the other dialects ([JSON lists](#json-lists)): `JSON_QUERY(i, '$.sku.code') IS NOT NULL` over `UNNEST(JSON_QUERY_ARRAY(...)) AS i`, and `array_contains(json_object_keys(get_json_object(i, '$.sku')), 'code')` over `EXPLODE(from_json(..., 'ARRAY<STRING>')) AS i` (`json/json_array_objects_has_nested` and the other `_has_nested` cases). Before v0.17.0 `json/json_has_field` expected the `JSON_VALUE` and `get_json_object` forms, and the other `has()` cases did not assert BigQuery or Spark.
 
 ## Comparisons with true and false
 
@@ -620,6 +686,20 @@ The forms used for a list that is not empty fail or mislead on an empty one. Pos
 A JSON value that may be missing, tested against an empty list away from the top of the condition, is not the constant: see [Missing keys and JSON null](#missing-keys-and-json-null). That holds for a field of the iteration variable of a comprehension too, whose predicate is not at the top under `TRUE IN (...)`: `!product.items.exists(i, i.qty in [])` is `NOT (TRUE IN (SELECT CASE WHEN jsonb_typeof(i->'qty') = 'null' THEN FALSE ELSE CASE WHEN i->>'qty' IS NOT NULL THEN FALSE END END FROM jsonb_array_elements(product.items) AS i))`, the JSON null test of a `dyn` value and then the guard (`json/json_array_objects_field_in_empty_list_negated`). The constant cannot be written before the iteration variable is known: `FALSE` made `exists()` false on an item with no `qty`.
 
 The cases do not cover `all()` or `exists_one()` over an empty list, which are true and false.
+
+## Rewriting regular expressions
+
+A CEL pattern is RE2. PostgreSQL, MySQL, DuckDB and BigQuery write a non-capturing group opening `(?:` as a plain `(`: `(?:ab)+` is `(ab)+` there, which matches the same strings. Spark and OpenSearch pass the pattern unchanged. On PostgreSQL the Perl class escapes outside a bracket expression take their POSIX forms: `\d` is `[[:digit:]]`, `\D` `[^[:digit:]]`, `\w` `[[:alnum:]_]`, `\W` `[^[:alnum:]_]`, `\s` `[[:space:]]`, `\S` `[^[:space:]]`, `\b` `\y` (`regex/digit_class`, `regex/word_class`, `regex/word_boundary`).
+
+A rewrite applies only where the text is what it rewrites. The pattern is read from left to right, and three things are copied as they stand:
+
+- **An escape**, a backslash and the character after it, but for the class escapes PostgreSQL rewrites: `\(?:` is an optional `(` and then `:`, not a group, and stays `\(?:` (`regex/escaped_parenthesis_before_question_colon`); `\\d` is a backslash and then `d`.
+- **A bracket expression**, from `[` to the `]` that closes it, where a `]` right after the `[` or after `[^` is a member, and so is a class such as `[:alpha:]`: `[(?:]` is the set of `(`, `?` and `:`, and stays as it is (`regex/group_opening_in_bracket_expression`). A class escape inside one is read by every engine, PostgreSQL's ARE included, and is not rewritten: `[\d-]` stays `[\d-]`, where `[[[:digit:]]-]` is a set of `[` and the digits followed by the text `]-`, and does not match `5` (PostgreSQL 16 and 17; `regex/class_escape_in_bracket_expression`).
+- **Quoted text**, from `\Q` to `\E` or the end of the pattern.
+
+Replacing every `(?:` and `\d` in the text, as the libraries did before v0.17.0, changed these patterns.
+
+**Patterns that are refused.** A pattern whose group is quantified and holds a quantifier, such as `(a+)+` or `(?:a+)+`, can backtrack catastrophically on engines that backtrack, and conversion must fail with `invalid-regex` on every dialect that has regular expressions (`regex/nested_quantifier_in_non_capturing_group`). The `?` of `(?:` and of `(?i)` opens a group and is not a quantifier: `(?:ab)+` holds none and converts (`regex/non_capturing_group_quantified`). Before v0.17.0 no case covered either, and the Go, Java and .NET libraries refused `(?:ab)+`, and the Python library refused it on Spark.
 
 ## OpenSearch
 
