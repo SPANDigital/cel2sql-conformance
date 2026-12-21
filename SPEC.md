@@ -241,11 +241,35 @@ The ten accessors of a CEL timestamp have these results, from the CEL language d
 | `getHours`, `getMinutes`, `getSeconds` | whole numbers; a fraction of a second is dropped |
 | `getMilliseconds` | the milliseconds within the second, 0 to 999 |
 
-Where the SQL of an accessor is more than one term, such as `EXTRACT(MONTH FROM x) - 1` or `EXTRACT(MICROSECOND FROM x) DIV 1000`, it is written in parentheses when it is an operand of `+`, `-`, `*`, `/`, `%` or unary minus: `created_at.getMonth() * 2` is `(EXTRACT(MONTH FROM created_at) - 1) * 2`. Beside a comparison it needs none, and the comparison cases have none. An accessor of one term gets no parentheses, and one whose SQL is already in parentheses, such as BigQuery's `(EXTRACT(DAYOFWEEK FROM x) - 1)`, gets no second pair. The cases ending in `_in_arithmetic` and `_negated` check this.
+Where the SQL of an accessor is more than one term, such as `EXTRACT(MONTH FROM x) - 1` or `EXTRACT(MICROSECOND FROM x) DIV 1000`, it is written in parentheses when it is an operand of `+`, `-`, `*`, `/`, `%` or unary minus: `created_at.getMonth() * 2` is `(EXTRACT(MONTH FROM created_at) - 1) * 2`. Beside a comparison it needs none, and the comparison cases have none. An accessor of one term gets no parentheses, and one whose SQL is already in parentheses, such as BigQuery's `(EXTRACT(DAYOFWEEK FROM x) - 1)`, gets no second pair. The cases ending in `_in_arithmetic` and `_negated` check this. The value an accessor reads is written as it stands, without parentheses, when it is arithmetic: nothing outside binds to it inside `EXTRACT(MONTH FROM x)` or `strftime('%m', x)`, so `(scheduled_at + interval(-2, DAY)).getMonth()` is `EXTRACT(MONTH FROM scheduled_at + INTERVAL '-2 DAY') - 1` (`timestamps/datetime_plus_negative_interval`).
 
 On Spark, `getSeconds` is `second(x)`, not `EXTRACT(SECOND FROM x)`: Spark's documentation gives `EXTRACT(SECOND ...)` as "the seconds field, including fractional parts", a `DECIMAL(8, 6)`, while `second()` gives the whole second (Spark SQL built-in functions, datetime functions).
 
 Without an argument the result is in UTC. With a zone name it is the local time in that zone. In the parameterized conversion the zone is a bound parameter and comes before the value it is compared with. SQLite has no time zone data, so an accessor with a zone must fail there with `unsupported-dialect-feature`.
+
+## Intervals
+
+`interval(n, UNIT)` in the `sql-datetime` environment is an interval of `n` units. Its quantity may be a literal of either sign, a parameter or an expression, and the form must hold for each:
+
+| Dialect | `interval(2, DAY)` | `interval(-2, DAY)` | `interval(age - 19, DAY)` | parameter |
+|---|---|---|---|---|
+| postgresql | `INTERVAL '2 DAY'` | `INTERVAL '-2 DAY'` | `(age - 19) * INTERVAL '1 DAY'` | `($1) * INTERVAL '1 DAY'` |
+| mysql | `INTERVAL 2 DAY` | `INTERVAL -2 DAY` | `INTERVAL age - 19 DAY` | `INTERVAL ? DAY` |
+| sqlite | `'+'\|\|2\|\|' days'` | `(-2)\|\|' days'` | `(age - 19)\|\|' days'` | `(?)\|\|' days'` |
+| duckdb | `INTERVAL 2 DAY` | `INTERVAL (-2) DAY` | `INTERVAL (age - 19) DAY` | `INTERVAL ($1) DAY` |
+| bigquery | `INTERVAL 2 DAY` | `INTERVAL -2 DAY` | `INTERVAL age - 19 DAY` | `INTERVAL @p1 DAY` |
+| spark | `INTERVAL 2 DAY` | `INTERVAL -2 DAY` | `(age - 19) * INTERVAL 1 DAY` | `(?) * INTERVAL 1 DAY` |
+| opensearch | `INTERVAL 2 DAY` | `INTERVAL -2 DAY` | `INTERVAL age - 19 DAY` | `INTERVAL ? DAY` |
+
+- **PostgreSQL** has no `INTERVAL n UNIT` form. An integer literal, with its sign, goes inside the string; anything else multiplies an interval of one unit.
+- **Spark**'s interval literal takes a number, signed or not, and nothing else (Spark SQL reference, literals); an expression or a parameter multiplies an interval of one unit, which ANSI intervals allow (Spark 3.2 and later).
+- **DuckDB** rejects `INTERVAL -2 DAY` and `INTERVAL $1 DAY` as syntax errors, so a quantity that is not an unsigned integer literal is in parentheses, as for a duration (`durations/timestamp_minus_negative_duration`).
+- **MySQL** and **OpenSearch** read `INTERVAL age - 19 DAY` with the whole expression as the quantity (MySQL 8.0 and 8.4, OpenSearch 3.5.0), and **BigQuery**'s grammar is `INTERVAL int64_expression datetime_part`; none needs parentheses.
+- **SQLite** has no interval type. An interval is a modifier of `date()`, `datetime()` or `time()`, a string such as `'+2 days'` or `'-2 days'`; the unit is in lower case with an `s`. An unsigned integer literal follows `'+'||`, as before: `'+'||1||' months'`. Any other quantity is written in parentheses with no sign of its own, `(-2)||' days'`, since a modifier needs none: `'+'||-2||' days'` is `'+-2 days'`, which `date()` rejects and gives NULL for, and `'+'||age - 19||' days'` is read as `('+'||age) - (19||' days')`, as `||` binds more tightly than `-`. A NULL quantity makes the modifier NULL, and so the result.
+
+**Arithmetic.** On PostgreSQL, MySQL, DuckDB, BigQuery and Spark a date, datetime, time or timestamp and an interval are `x + interval` and `x - interval`. On OpenSearch they are `DATE_ADD(x, interval)` and `DATE_SUB(x, interval)`, for a datetime, which is a `TIMESTAMP` there, as for a date: `scheduled_at + INTERVAL -2 DAY` fails ("+ function expected ..., but got [TIMESTAMP,INTERVAL]") ([Arithmetic and time](#arithmetic-and-time)). On SQLite `x + interval` is `date(x, m)` for a date, `datetime(x, m)` for a datetime or a timestamp and `time(x, m)` for a time, with `m` the modifier, as a timestamp and a duration are `datetime(x, '+90 seconds')`. `x - interval` takes the negated modifier: `'-'||1||' months'` for an unsigned literal, and otherwise the quantity negated in parentheses, `-(-2)||' days'`, `-(age - 19)||' days'`, `-(?)||' days'`. Flipping the leading sign of the other form would give `'--2 days'`.
+
+The cases are `timestamps/interval_month`, `timestamps/interval_negative`, `timestamps/date_plus_interval` and those whose ids contain `negative_interval` or `interval_expression`. Before v0.15.0 no case gave a negative quantity or an expression, and `timestamps/date_plus_interval` did not assert SQLite.
 
 ## `indexOf` with an offset
 
@@ -305,7 +329,35 @@ PostgreSQL declares `SUBSTRING(text, integer [, integer])` only, and a CEL int i
 
 The split of a NULL string is NULL on each of them, and so is its length. CEL fails on `null.split(...)`, so the length must be NULL there ([`rows`](#rows)): `COALESCE` made it 0, and `name.split(" ").size() == 0` would then select a row whose name is NULL. On PostgreSQL the length is `CARDINALITY`, which is 0 for an empty array, where `ARRAY_LENGTH(a, 1)` is NULL. On Spark `size(NULL)` is NULL with ANSI mode and -1 with `spark.sql.legacy.sizeOfNull`, as for a JSON list ([Missing keys and JSON null](#missing-keys-and-json-null)). The length of a native array column keeps its own form (`arrays/size_list`): the suite does not yet say what a NULL column of list type is.
 
-Two splits differ from CEL on PostgreSQL, and no case covers them. CEL's `"".split(d)` is `[""]`, of size 1, and `s.split("")` is the characters of `s`; `STRING_TO_ARRAY('', d)` is `{}`, and `STRING_TO_ARRAY(s, '')` is `{s}` (PostgreSQL 16 and 17). DuckDB gives `['']` and the characters (1.4.5 and 2.0.0). No name in the fixtures is empty, and no case splits at an empty delimiter.
+Two splits differ from CEL on PostgreSQL, and no case covers them. CEL's `"".split(d)` is `[""]`, of size 1, and `s.split("")` is the characters of `s`; `STRING_TO_ARRAY('', d)` is `{}`, and `STRING_TO_ARRAY(s, '')` is `{s}` (PostgreSQL 16 and 17). DuckDB gives `['']` and the characters (1.4.5 and 2.0.0). No name in the fixtures is empty, and no case splits at an empty delimiter. `regexp_split_to_array(s, '***=' || d)`, whose `***=` makes the rest of the pattern a literal string, gives `{""}` and the characters, as CEL does, except for `"".split("")`, which is `[]` in CEL and `{""}` there (PostgreSQL 16 and 17); the suite has not adopted it.
+
+**A limit.** `s.split(d, n)` gives at most `n` pieces, the last of them holding the rest of the string; a limit of 0 gives the empty list, 1 the string itself as the only element, and a negative limit is no limit (cel-go, `ext/README.md`, Split; Go's `strings.SplitN`). `"run test now".split(" ", 2)` is `["run", "test now"]`. The limit decides the form, so it must be an integer literal, and it is written into the SQL as a number, never bound as a parameter. With `A` the split without a limit, as above, and `n` a literal:
+
+| `n` | Form |
+|---|---|
+| less than 0 | `A` |
+| 0 | `CASE WHEN s IS NOT NULL THEN <empty list> END` |
+| 1 | `CASE WHEN s IS NOT NULL THEN <list of s> END` |
+| 2 or more | see below |
+
+The empty list is `ARRAY[]::text[]` on PostgreSQL, `[]::text[]` on DuckDB, `ARRAY<STRING>[]` on BigQuery and `CAST(array() AS ARRAY<STRING>)` on Spark; the list of `s` is `ARRAY[s]`, `[s]`, `[s]` and `array(s)`. The delimiter is not written. The `CASE` makes the list NULL where `s` is, as CEL fails on `null.split(d, n)`: `CARDINALITY(ARRAY[s])` is 1 for a NULL `s`. On Spark a limit of 0 must not be passed to `split`, where a limit of 0 or less is no limit (Spark SQL built-in functions, split).
+
+With a limit of 2 or more, Spark's `split(s, d, n)` is CEL's split: "the resulting array's length will not be more than limit, and the resulting array's last entry will contain all input beyond the last matched regex". The other dialects have no limit, and where `A` has more than `n` pieces they keep the first `n - 1` and put the rest back together with the delimiter as the last; otherwise `A` is the answer. `n - 1`, `n` and `n - 2` are folded into numbers:
+
+| Dialect | `name.split(" ", 2)` |
+|---|---|
+| postgresql | `CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 2 THEN (STRING_TO_ARRAY(name, ' '))[1:1] \|\| ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END` |
+| duckdb | `CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] \|\| [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END` |
+| bigquery | `CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END` |
+| spark | `split(name, ' ', 2)` |
+
+`[1:n - 1]` is the first `n - 1` pieces on PostgreSQL and DuckDB and `[n:]` the rest; BigQuery's `ARRAY_SLICE` counts from 0 and takes `-1` for the last element. Joining the pieces after the first `n - 1` with the delimiter gives back the rest of the string, since the split cut it at every occurrence. The split of a NULL string is NULL, its length too, and the `CASE` takes the `ELSE`. In the parameterized conversion the delimiter is bound each time it is written, five times on PostgreSQL, DuckDB and BigQuery and once on Spark. As the operand of an index the form is in parentheses: `(CASE ... END)[2]`, and `(CASE ... END)[OFFSET(1)]` on BigQuery. The size of the list is the length of the form, with no `COALESCE`, as above. Run on PostgreSQL 16 and 17 and DuckDB 1.4.5, 1.5.6 and 2.0.0; BigQuery and Spark are written from their documentation.
+
+Taking the first `n` pieces of `A` (`(STRING_TO_ARRAY(name, ' '))[1:2]`, `split(name, ' ', 2)` aside) has the right length and the wrong last piece: `"run test now".split(" ", 2)[1]` is `test now`, not `test` (`strings/split_limit_rest`, `strings/split_limit_rest_membership`). On BigQuery `ARRAY(SELECT x FROM UNNEST(SPLIT(s, d)) ...)` is also an empty array, of length 0, for a NULL `s` (`strings/split_limit_size_null`). `[1:-1]` for a limit of -1 is empty on PostgreSQL (`strings/split_limit_negative`).
+
+A limit that is not a literal decides at run time which of the forms is right, and conversion must fail with `unsupported-expression` (`strings/split_limit_expression`). Ignoring it splits at every delimiter. On MySQL, SQLite and OpenSearch, which have no split, either failure may come first.
+
+The cases are those beginning `strings/split_limit`. Before v0.15.0 no case gave a limit.
 
 Before v0.14.1 `strings/split_size` and `strings/split_literal_size` expected `COALESCE(..., 0)` around the length on PostgreSQL, DuckDB, BigQuery and Spark, with `ARRAY_LENGTH(..., 1)` on PostgreSQL. No name in the fixtures is NULL, and their rows are the same.
 
