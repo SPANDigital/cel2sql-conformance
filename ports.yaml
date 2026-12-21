@@ -36,3 +36,10 @@
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
   capabilities:
     [regex, format, strings-ext, native-arrays, json, object-types, sql-date-types, type-check, matches-function]
+
+- name: Rust
+  repo: SPANDigital/cel2sql-rs
+  branch: main
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  # No type-check: the cel crate parses CEL but does not type-check it.
+  capabilities: [regex, format, strings-ext, native-arrays, json, object-types, sql-date-types, matches-function]
