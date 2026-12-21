@@ -290,6 +290,25 @@ The cases are `strings/last_index_of` and those beginning `strings/last_index_of
 
 PostgreSQL declares `SUBSTRING(text, integer [, integer])` only, and a CEL int is `bigint`, which does not convert to `integer` implicitly ("function substring(text, bigint, bigint) does not exist"). This is so for a `BIGINT` column such as `age`, and for any int bound as a parameter, which drivers send as `int8`. So on PostgreSQL each bound that is not an integer literal is written `CAST(x AS INTEGER)`, which also keeps it in one piece and needs no parentheses: `SUBSTRING(name, CAST(LENGTH(name) - 2 AS INTEGER) + 1, CAST(LENGTH(name) AS INTEGER) - CAST(LENGTH(name) - 2 AS INTEGER))`. The rule is the same for a bound whose SQL is already `integer`, such as `LENGTH(name)`, so that it does not depend on knowing the SQL type of each expression. A value beyond the range of `integer` fails on PostgreSQL. See `strings/substring_expression_start` and `strings/substring_expression_end`.
 
+## Splitting a string
+
+`s.split(d)` is `STRING_TO_ARRAY(s, d)` on PostgreSQL, `STRING_SPLIT(s, d)` on DuckDB, `SPLIT(s, d)` on BigQuery and `split(s, d)` on Spark. MySQL and SQLite have no function that splits a string into an array, and a split fails there with `unsupported-dialect-feature` (`strings/split_size`).
+
+`size()` of a split is the length of the array, with no `COALESCE(..., 0)` around it:
+
+| Dialect | `name.split(" ").size()` |
+|---|---|
+| postgresql | `CARDINALITY(STRING_TO_ARRAY(name, ' '))` |
+| duckdb | `array_length(STRING_SPLIT(name, ' '))` |
+| bigquery | `ARRAY_LENGTH(SPLIT(name, ' '))` |
+| spark | `size(split(name, ' '))` |
+
+The split of a NULL string is NULL on each of them, and so is its length. CEL fails on `null.split(...)`, so the length must be NULL there ([`rows`](#rows)): `COALESCE` made it 0, and `name.split(" ").size() == 0` would then select a row whose name is NULL. On PostgreSQL the length is `CARDINALITY`, which is 0 for an empty array, where `ARRAY_LENGTH(a, 1)` is NULL. On Spark `size(NULL)` is NULL with ANSI mode and -1 with `spark.sql.legacy.sizeOfNull`, as for a JSON list ([Missing keys and JSON null](#missing-keys-and-json-null)). The length of a native array column keeps its own form (`arrays/size_list`): the suite does not yet say what a NULL column of list type is.
+
+Two splits differ from CEL on PostgreSQL, and no case covers them. CEL's `"".split(d)` is `[""]`, of size 1, and `s.split("")` is the characters of `s`; `STRING_TO_ARRAY('', d)` is `{}`, and `STRING_TO_ARRAY(s, '')` is `{s}` (PostgreSQL 16 and 17). DuckDB gives `['']` and the characters (1.4.5 and 2.0.0). No name in the fixtures is empty, and no case splits at an empty delimiter.
+
+Before v0.14.1 `strings/split_size` and `strings/split_literal_size` expected `COALESCE(..., 0)` around the length on PostgreSQL, DuckDB, BigQuery and Spark, with `ARRAY_LENGTH(..., 1)` on PostgreSQL. No name in the fixtures is NULL, and their rows are the same.
+
 ## JSON access on DuckDB
 
 Before 2.0, DuckDB parses `->` and `->>` with lower precedence than whatever stands to their left in the same expression. Tested on 1.4.5 and 1.5.6:
