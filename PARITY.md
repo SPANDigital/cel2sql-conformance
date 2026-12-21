@@ -19,8 +19,8 @@ An implementation's own test run fails on any failure that is not listed as a ga
 |---|---|---:|---:|---:|---:|---:|
 | [Go](https://github.com/SPANDigital/cel2sql) | v0.14.0 | 1904 | 2 | 0 | 0 | 100% |
 | [Python](https://github.com/SPANDigital/pycel2sql) | v0.14.0 | 1899 | 7 | 0 | 0 | 100% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.14.0 | 1855 | 10 | 41 | 0 | 97% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.14.0 | 1849 | 10 | 47 | 0 | 97% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.14.0 | 1906 | 0 | 0 | 0 | 100% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.14.0 | 1906 | 0 | 0 | 0 | 100% |
 
 The suite has 281 cases and 1906 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
@@ -30,13 +30,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET |
 |---|---:|---:|---:|---:|---:|
-| postgresql | 280 | 280 | 280 | 272 | 271 |
-| mysql | 270 | 270 | 270 | 263 | 262 |
-| sqlite | 262 | 262 | 261 | 256 | 256 |
-| duckdb | 278 | 278 | 276 | 271 | 270 |
-| bigquery | 273 | 271 | 269 | 263 | 262 |
-| spark | 270 | 270 | 270 | 263 | 262 |
-| opensearch | 273 | 273 | 273 | 267 | 266 |
+| postgresql | 280 | 280 | 280 | 280 | 280 |
+| mysql | 270 | 270 | 270 | 270 | 270 |
+| sqlite | 262 | 262 | 261 | 262 | 262 |
+| duckdb | 278 | 278 | 276 | 278 | 278 |
+| bigquery | 273 | 271 | 269 | 273 | 273 |
+| spark | 270 | 270 | 270 | 270 | 270 |
+| opensearch | 273 | 273 | 273 | 273 | 273 |
 
 ## Cases that do not pass everywhere
 
@@ -46,33 +46,20 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
-| `arrays/list_var_index` |  |  | postgresql | postgresql |
-| `arrays/size_list` |  | bigquery | bigquery | bigquery |
-| `arrays/size_list_comparison` |  | bigquery | bigquery | bigquery |
+| `arrays/size_list` |  | bigquery |  |  |
+| `arrays/size_list_comparison` |  | bigquery |  |  |
 
 ### comprehensions
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
-| `comprehensions/filter_size` |  | bigquery | bigquery | bigquery |
+| `comprehensions/filter_size` |  | bigquery |  |  |
 
 ### json
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
-| `json/json_int_compared_with_expression` |  | bigquery | bigquery | bigquery |
-
-### operators
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `operators/modulo` |  |  | postgresql, mysql, sqlite, duckdb, spark | postgresql, mysql, sqlite, duckdb, spark |
-
-### regex
-
-| Case | Go | Python | Java | .NET |
-|---|---|---|---|---|
-| `regex/function_style` |  |  |  | no matches-function |
+| `json/json_int_compared_with_expression` |  | bigquery |  |  |
 
 ### strings
 
@@ -85,12 +72,8 @@ Each cell lists the dialects on which the implementation has a gap, or the capab
 
 | Case | Go | Python | Java | .NET |
 |---|---|---|---|---|
-| `timestamps/interval_month` |  | sqlite, duckdb | no sql-date-types | no sql-date-types |
-| `timestamps/date_plus_interval` |  | duckdb | no sql-date-types | no sql-date-types |
-| `timestamps/date_getFullYear` |  |  | no sql-date-types | no sql-date-types |
-| `timestamps/date_getFullYear_comparison` |  |  | no sql-date-types | no sql-date-types |
-| `timestamps/datetime_getMonth` |  |  | no sql-date-types | no sql-date-types |
-| `timestamps/datetime_getMonth_comparison` |  |  | no sql-date-types | no sql-date-types |
+| `timestamps/interval_month` |  | sqlite, duckdb |  |  |
+| `timestamps/date_plus_interval` |  | duckdb |  |  |
 
 ## Gaps every implementation has
 
@@ -102,5 +85,5 @@ Each implementation's `gaps.yaml` gives the SQL it produced or the error the dat
 
 - [Go](https://github.com/SPANDigital/cel2sql/blob/main/conformance/gaps.yaml): 2 cases
 - [Python](https://github.com/SPANDigital/pycel2sql/blob/main/conformance/gaps.yaml): 6 cases
-- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 6 cases
-- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 6 cases
+- [Java](https://github.com/SPANDigital/cel2sql4j/blob/main/conformance/gaps.yaml): 0 cases
+- [.NET](https://github.com/SPANDigital/Cel2Sql.NET/blob/main/conformance/gaps.yaml): 0 cases
