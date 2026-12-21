@@ -7,9 +7,10 @@ Browse the cases, the expected SQL for each dialect and what each implementation
 | Implementation | Language |
 |---|---|
 | [cel2sql](https://github.com/SPANDigital/cel2sql) | Go (the original) |
+| [pycel2sql](https://github.com/SPANDigital/pycel2sql) | Python |
 | [cel2sql4j](https://github.com/SPANDigital/cel2sql4j) | Java |
 | [Cel2Sql.NET](https://github.com/SPANDigital/Cel2Sql.NET) | .NET |
-| [pycel2sql](https://github.com/SPANDigital/pycel2sql) | Python |
+| [cel2sql-rs](https://github.com/SPANDigital/cel2sql-rs) | Rust (in development) |
 
 Each case is data: a CEL expression, the SQL it must become on each dialect, and the rows that SQL must select from a small table on a real database. Each implementation has a small runner that reads the cases and checks itself against them.
 
@@ -104,7 +105,9 @@ At first only 15 of 80 cases had `rows`. The rest had been exported from the Go 
 
 ## Status
 
-Version 0.x: the format may still change while the four runners are written. The first cases come from the Go library's shared catalogue, plus the escaping and duration cases from the December 2026 fixes. Every one of them has since been run.
+Five implementations use the suite. Go, Python, Java and .NET each pin v0.16.0 and pass every case: 2180 of 2180 units (322 cases on seven dialects), with empty gap lists. The Rust implementation, [cel2sql-rs](https://github.com/SPANDigital/cel2sql-rs), is in development and is not yet measured. The [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html) shows what each implementation does with each case.
+
+The suite is at version 0.x, so its format may still change.
 
 ## Licence
 
