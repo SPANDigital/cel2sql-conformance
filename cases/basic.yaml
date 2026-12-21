@@ -348,3 +348,55 @@
   rows:
     dataset: people
     ids: []
+
+- id: basic/comparison_equals_false_negated
+  note: |-
+    A comparison compared with false, under !. Only row 1's title is home; rows 3, 17 and 27 have other titles, and the rest have none, so CEL fails on page.title there. A NULL boolean column is CEL's null, and IS FALSE is right for it; a comparison is NULL only where CEL fails, and IS FALSE made that FALSE, so NOT (... IS FALSE) selected every row without a title. Away from the top a condition that is not a column is compared with = (SPEC.md, "Comparisons with true and false"). On OpenSearch the negation takes the inverse operator.
+  cel: |-
+    !((page.title == "home") == false)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT ((page->>'title' = 'home') = FALSE)
+    mysql: |-
+      NOT ((page->>'$.title' = 'home') = FALSE)
+    sqlite: |-
+      NOT ((json_extract(page, '$.title') = 'home') = FALSE)
+    duckdb: |-
+      NOT ((page->>'title' = 'home') = FALSE)
+    bigquery: |-
+      NOT ((JSON_VALUE(page, '$.title') = 'home') = FALSE)
+    spark: |-
+      NOT ((get_json_object(page, '$.title') = 'home') = FALSE)
+    opensearch: |-
+      (page.title = 'home') != false
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: basic/comparison_not_equals_true
+  note: |-
+    A comparison compared with true by !=. Rows 3, 17 and 27 have a title that is not home; the rows without a title fail in CEL. IS NOT TRUE is true of NULL, and selected them even at the top; a condition that is not a column is compared with != wherever it is (SPEC.md, "Comparisons with true and false").
+  cel: |-
+    (page.title == "home") != true
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (page->>'title' = 'home') != TRUE
+    mysql: |-
+      (page->>'$.title' = 'home') != TRUE
+    sqlite: |-
+      (json_extract(page, '$.title') = 'home') != TRUE
+    duckdb: |-
+      (page->>'title' = 'home') != TRUE
+    bigquery: |-
+      (JSON_VALUE(page, '$.title') = 'home') != TRUE
+    spark: |-
+      (get_json_object(page, '$.title') = 'home') != TRUE
+    opensearch: |-
+      (page.title = 'home') != true
+  rows:
+    dataset: people
+    ids: [3, 17, 27]

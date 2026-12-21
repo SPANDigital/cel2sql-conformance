@@ -2490,3 +2490,81 @@
   rows:
     dataset: product
     ids: [2, 4]
+
+- id: json/json_array_objects_exists_equals_false_negated
+  note: |-
+    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists().
+  cel: '!(product.items.exists(i, i.qty > 5) == false)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT ((TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i)) = FALSE)
+    mysql: |-
+      NOT (((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) = FALSE)
+    sqlite: |-
+      NOT ((TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i)) = FALSE)
+    duckdb: |-
+      NOT ((TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) = FALSE)
+    bigquery: |-
+      NOT ((TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) = FALSE)
+    spark: |-
+      NOT ((TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) = FALSE)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 5]
+
+- id: json/json_array_objects_exists_not_equals_true
+  note: |-
+    exists() over a list of objects compared with true by !=. Rows 2 and 3 have no item over 5; row 4's item has no qty, so CEL fails there, and TRUE IN (...) IS NOT TRUE selected it. It is (<form>) != TRUE, wherever it is (SPEC.md, "Comparisons with true and false").
+  cel: product.items.exists(i, i.qty > 5) != true
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i)) != TRUE
+    mysql: |-
+      ((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) != TRUE
+    sqlite: |-
+      (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i)) != TRUE
+    duckdb: |-
+      (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) != TRUE
+    bigquery: |-
+      (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != TRUE
+    spark: |-
+      (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) != TRUE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3]
+
+- id: json/json_array_objects_all_not_equals_false
+  note: |-
+    all() over a list of objects compared with false by !=. Row 1 has an item with qty 10; rows 2, 3 and 5 have none of 10 or more, row 3 no items at all; row 4's item has no qty, so CEL fails there, and FALSE NOT IN (...) IS NOT FALSE selected it. It is (<form>) != FALSE (SPEC.md, "Comparisons with true and false").
+  cel: product.items.all(i, i.qty < 10) != false
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i)) != FALSE
+    mysql: |-
+      ((FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) != FALSE
+    sqlite: |-
+      (FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i)) != FALSE
+    duckdb: |-
+      (FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) != FALSE
+    bigquery: |-
+      (FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != FALSE
+    spark: |-
+      (FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) != FALSE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3, 5]

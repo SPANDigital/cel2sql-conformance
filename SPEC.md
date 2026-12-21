@@ -540,6 +540,17 @@ The value is read as JSON, with `->` for its last step, as `has()` reads it; a m
 
 Before v0.13.0 the suite did not state these rules. Two cases changed: `json/json_list_size` lost its `COALESCE` on PostgreSQL, MySQL, SQLite, DuckDB and Spark, and `json/json_array_objects_exists_negated` became `NOT (TRUE IN (...))` on every dialect but OpenSearch. Both old texts selected the right rows only because of the data or a guard in the CEL.
 
+## Comparisons with true and false
+
+`x == true`, `x == false`, `x != true` and `x != false` depend on what a NULL `x` means.
+
+- **A boolean column** (or a variable) that is NULL is CEL's `null`, and `null == false` is false and `null != true` true ([`rows`](#rows)). `IS TRUE`, `IS FALSE`, `IS NOT TRUE` and `IS NOT FALSE` give exactly that, wherever they are: `adult IS NOT TRUE` selects row 24, whose `adult` is NULL (`basic/is_not_true`, `basic/not_is_false`).
+- **Any other boolean expression**, a comparison, a function, a comprehension, a conditional, is NULL only where CEL fails, and the result must be NULL there too. `IS` gives a value for NULL: `NOT (e IS FALSE)` and `e IS NOT TRUE` are true where CEL fails. So `e != true` and `e != false` are `(e) != TRUE` and `(e) != FALSE`, wherever they are (`basic/comparison_not_equals_true`, `json/json_array_objects_exists_not_equals_true`, `json/json_array_objects_all_not_equals_false`), and `e == true` and `e == false` are `(e) = TRUE` and `(e) = FALSE` away from the top (`basic/comparison_equals_false_negated`, `json/json_array_objects_exists_equals_false_negated`). At the top, where FALSE and NULL select the same rows ([Missing keys and JSON null](#missing-keys-and-json-null)), `==` keeps `e IS TRUE` and `e IS FALSE` (`casts/cast_bool`, `json/json_array_objects_exists_equals_true`, `json/json_array_objects_all_equals_false`).
+
+`e` is in parentheses: PostgreSQL's comparison operators do not associate, and `age > 30 = FALSE` is a syntax error there. On MySQL an `exists()` or `all()` over a list of objects is first compared with `TRUE`, as anywhere it is not bare ([Missing keys and JSON null](#missing-keys-and-json-null), MySQL): `((TRUE IN (...)) = TRUE) != TRUE`. On DuckDB the comparison is the whole of the parenthesised group, and a JSON access in it needs no parentheses of its own ([JSON access on DuckDB](#json-access-on-duckdb)). On OpenSearch the literal is lower case, as for a boolean column, and `!` of `(e) = false` takes the inverse operator, `(e) != false`; the comparison runs as a script, which gives NULL for a missing field, and does not select it ([Booleans](#booleans)).
+
+A value of type `dyn` read from JSON, which may be JSON null or missing, is not covered. Before v0.16.0 the suite had no case of `!=` with a boolean literal and an operand that is not a column, nor of `==` away from the top.
+
 ## NULL list columns
 
 A column of list type that is NULL is CEL's `null`, as any NULL column is ([`rows`](#rows)), and CEL fails on every operation on it: `size()`, an index, membership, and every comprehension. Row 28 of `people` has a NULL `string_list`, `tags` and `scores`. The SQL must give NULL there wherever FALSE and NULL do not select the same rows, by the rule of [Missing keys and JSON null](#missing-keys-and-json-null) for a list read from a JSON key:
@@ -619,6 +630,8 @@ So where the other dialects write `NOT c`, OpenSearch pushes the negation down t
 | `NOT x`, `x` a boolean column | `x = false` |
 
 `IS TRUE`, `IS NOT TRUE` and `IS FALSE` run on the legacy engine only (`casts/cast_bool` fails there). `NOT x = true` is the one place the `must_not` of `NOT` is wanted: like `IS NOT TRUE` it selects a NULL `x` (`basic/is_not_true` selects row 24), and the legacy engine runs `IS NOT TRUE` as that same `must_not` query. `NOT adult` must not select row 24 (`basic/not`), and `adult = false` does not. Under a negation, `IS TRUE` and `IS NOT TRUE` are each other's negation, and so are `IS FALSE` and `IS NOT FALSE`. See `parameterized/boolean_true_inline` and `casts/cast_bool`.
+
+The table is for a boolean column. A condition that is not a column, compared with `true` or `false`, is `(e) = false`, `(e) != true` and so on, as on the other dialects, with the inverse operator under a negation ([Comparisons with true and false](#comparisons-with-true-and-false)).
 
 ### Constant conditions
 
