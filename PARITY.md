@@ -17,7 +17,7 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.16.0 | 2286 | 0 | 0 | 0 | 100% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.17.0 | 2286 | 0 | 0 | 0 | 100% |
 | [Python](https://github.com/SPANDigital/pycel2sql) | v0.17.0 | 2286 | 0 | 0 | 0 | 100% |
 | [Java](https://github.com/SPANDigital/cel2sql4j) | v0.17.0 | 2286 | 0 | 0 | 0 | 100% |
 | [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.17.0 | 2286 | 0 | 0 | 0 | 100% |
