@@ -1433,16 +1433,17 @@
 
 - id: timestamps/compare_timestamp_of_timestamp
   note: |-
-    timestamp(x) of a timestamp is x. On SQLite, in a comparison, it is written as x is, julianday(updated_at) (SPEC.md, "Timestamp comparisons on SQLite"); julianday(datetime(updated_at)) drops the fraction, and selects row 3 only, the one whole second. Rows 1 to 4 have an updated_at; it is NULL elsewhere. MySQL is not asserted: CAST(updated_at AS DATETIME) rounds the fraction and selects row 3 only (8.0 and 8.4), and the right form is not settled.
+    timestamp(x) of a timestamp is x, and is written as x alone on every dialect (SPEC.md, "Timestamp literals"). On SQLite, in a comparison, that is julianday(updated_at) (SPEC.md, "Timestamp comparisons on SQLite"); julianday(datetime(updated_at)) drops the fraction, and selects row 3 only, the one whole second. On MySQL CAST(updated_at AS DATETIME) rounds the fraction and selects row 3 only too (8.0 and 8.4). Rows 1 to 4 have an updated_at; it is NULL elsewhere. Before v0.19.0 no case had timestamp() of a timestamp.
   cel: timestamp(updated_at) == updated_at
   env: default
   sql:
-    postgresql: CAST(updated_at AS TIMESTAMP WITH TIME ZONE) = updated_at
+    postgresql: updated_at = updated_at
+    mysql: updated_at = updated_at
     sqlite: julianday(updated_at) = julianday(updated_at)
-    duckdb: CAST(updated_at AS TIMESTAMPTZ) = updated_at
-    bigquery: CAST(updated_at AS TIMESTAMP) = updated_at
-    spark: CAST(updated_at AS TIMESTAMP) = updated_at
-    opensearch: CAST(updated_at AS TIMESTAMP) = updated_at
+    duckdb: updated_at = updated_at
+    bigquery: updated_at = updated_at
+    spark: updated_at = updated_at
+    opensearch: updated_at = updated_at
   rows:
     dataset: people
     ids: [1, 2, 3, 4]
