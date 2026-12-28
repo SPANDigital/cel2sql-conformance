@@ -2906,25 +2906,24 @@
 
 - id: json/json_int_in_timestamp
   note: |-
-    timestamp() of arithmetic on a JSON int: 1 + 1704103199 is 2024-01-01T10:00:00Z, row 1's created_at; row 3 has the key too, and another created_at. The JSON int keeps the numeric form of SPEC.md, "JSON numbers", which every engine reads as whole seconds: to_timestamp(numeric) on PostgreSQL 16 and 17, FROM_UNIXTIME of a DOUBLE on MySQL 8.0 and 8.4, to_timestamp(DOUBLE) on DuckDB 1.4.5, 1.5.6 and 2.0.0, CAST(DOUBLE AS TIMESTAMP) on Spark 3.5.3 and 4.3.0 with and without ANSI mode, FROM_UNIXTIME on OpenSearch 3.5.0.
+    timestamp() of arithmetic on a JSON int: 1 + 1704103199 is 2024-01-01T10:00:00Z, row 1's created_at; row 3 has the key too, and another created_at. In the argument of timestamp() a JSON int is cast to the dialect's integer type, at any depth of the arithmetic, as in an operand of / (SPEC.md, "JSON numbers"). BigQuery's TIMESTAMP_SECONDS takes an INT64 and no FLOAT64 (GoogleSQL timestamp functions), the reason for the rule; the numeric form also ran on the other engines (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, DuckDB 1.4.5, 1.5.6 and 2.0.0, Spark 3.5.3 and 4.3.0 with and without ANSI mode, OpenSearch 3.5.0), where the cast keeps one rule.
   cel: timestamp(string_int_map.one + 1704103199) == created_at
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      to_timestamp((string_int_map->>'one')::numeric + 1704103199) = created_at
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT) + 1704103199) = created_at
     mysql: |-
-      FROM_UNIXTIME((string_int_map->>'$.one') + 0 + 1704103199) = created_at
+      TIMESTAMP '1970-01-01 00:00:00' + INTERVAL CAST(string_int_map->>'$.one' AS SIGNED) + 1704103199 SECOND = created_at
     sqlite: |-
-      julianday((json_extract(string_int_map, '$.one')) + 0 + 1704103199, 'unixepoch') = julianday(created_at)
+      julianday(CAST(json_extract(string_int_map, '$.one') AS INTEGER) + 1704103199, 'unixepoch') = julianday(created_at)
     duckdb: |-
-      to_timestamp((string_int_map->>'one')::DOUBLE + 1704103199) = created_at
-    spark: |-
-      CAST((get_json_object(string_int_map, '$.one')) + 0 + 1704103199 AS TIMESTAMP) = created_at
-    opensearch: FROM_UNIXTIME((string_int_map.one) + 1704103199) = created_at
-  unsupported:
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT) + 1704103199) = created_at
     bigquery: |-
-      TIMESTAMP_SECONDS takes an INT64, and the numeric form of a JSON int on BigQuery is a FLOAT64 (GoogleSQL timestamp functions). Whether a JSON int is cast to INT64 there, or everywhere it is used as an int, is not settled (SPEC.md, "JSON numbers").
+      TIMESTAMP_SECONDS(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64) + 1704103199) = created_at
+    spark: |-
+      CAST(CAST(get_json_object(string_int_map, '$.one') AS BIGINT) + 1704103199 AS TIMESTAMP) = created_at
+    opensearch: FROM_UNIXTIME((string_int_map.one) + 1704103199) = created_at
   rows:
     dataset: people
     ids: [1]
@@ -3089,3 +3088,27 @@
   rows:
     dataset: product
     ids: [5]
+
+- id: json/json_int_timestamp
+  note: |-
+    timestamp() of a JSON int itself. string_int_map.one is 1 on rows 1 and 3, one second after the epoch, before every created_at; CEL fails on the other rows, which lack the key. In the argument of timestamp() a JSON int is cast to the dialect's integer type (SPEC.md, "JSON numbers"): BigQuery's TIMESTAMP_SECONDS takes an INT64 and no FLOAT64 (GoogleSQL timestamp functions), and Spark's CAST(... AS TIMESTAMP) is given a BIGINT, as for an int column (3.5.3 and 4.3.0, with and without ANSI mode). OpenSearch's value is a long already.
+  cel: timestamp(string_int_map.one) < created_at
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT)) < created_at
+    mysql: |-
+      TIMESTAMP '1970-01-01 00:00:00' + INTERVAL CAST(string_int_map->>'$.one' AS SIGNED) SECOND < created_at
+    sqlite: |-
+      julianday(CAST(json_extract(string_int_map, '$.one') AS INTEGER), 'unixepoch') < julianday(created_at)
+    duckdb: |-
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT)) < created_at
+    bigquery: |-
+      TIMESTAMP_SECONDS(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64)) < created_at
+    spark: |-
+      CAST(CAST(get_json_object(string_int_map, '$.one') AS BIGINT) AS TIMESTAMP) < created_at
+    opensearch: FROM_UNIXTIME((string_int_map.one)) < created_at
+  rows:
+    dataset: people
+    ids: [1, 3]
