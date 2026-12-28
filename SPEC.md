@@ -203,7 +203,7 @@ This environment exists for SQL date and time values that CEL itself does not ha
 - Types `sql.date`, `sql.time`, `sql.datetime`, `sql.interval` and `sql.date_part`.
 - Constants `YEAR`, `MONTH`, `DAY`, `HOUR`, `MINUTE`, `SECOND` of type `sql.date_part`.
 - Functions `date(...)`, `time(...)`, `datetime(...)`, `timestamp(sql.datetime, string)`, `interval(int, sql.date_part)`, `current_date()` and `current_datetime(string)`.
-- Operators `+` and `-` between each date or time type and `sql.interval`, and `>` between two `sql.date` values.
+- Operators `+` and `-` between `sql.interval` and each of `sql.date`, `sql.time`, `sql.datetime` and the CEL `timestamp`, and `>` between two `sql.date` values. A port must declare all four: `created_at + interval(1, HOUR)` is a timestamp (`timestamps/timestamp_plus_interval`, `timestamps/timestamp_minus_interval`, `timestamps/timestamp_plus_interval_getMilliseconds`; before v0.20.0 no case moved a CEL timestamp by an interval).
 - Member functions `getFullYear`, `getMonth`, `getDayOfMonth` and `getMinutes` on the date and time types.
 
 The reference declarations are in the Go library, `testutil/env.go`, function `NewTimestampEnv`.
@@ -269,7 +269,7 @@ Without an argument the result is in UTC. With a zone name it is the local time 
 
 **Arithmetic.** On PostgreSQL, MySQL, DuckDB, BigQuery and Spark a date, datetime, time or timestamp and an interval are `x + interval` and `x - interval`, except a time on BigQuery (see **Times** below). On OpenSearch they are `DATE_ADD(x, interval)` and `DATE_SUB(x, interval)`, for a datetime, which is a `TIMESTAMP` there, as for a date: `scheduled_at + INTERVAL -2 DAY` fails ("+ function expected ..., but got [TIMESTAMP,INTERVAL]") ([Arithmetic and time](#arithmetic-and-time)). On SQLite `x + interval` is `date(x, m)` for a date, `datetime(x, m)` for a datetime and `time(x, m)` for a time, with `m` the modifier. A timestamp moved by a modifier, an interval or a duration, is `strftime('%Y-%m-%d %H:%M:%f', x, m)`, which keeps a fraction of a second, as a timestamp and a duration are `strftime('%Y-%m-%d %H:%M:%f', x, '+90 seconds')`, and `julianday(x, '+90 seconds')` in a comparison ([Timestamp comparisons on SQLite](#timestamp-comparisons-on-sqlite); [Durations](#durations)). `x - interval` takes the negated modifier: `'-'||1||' months'` for an unsigned literal, and otherwise the quantity negated in parentheses, `-(-2)||' days'`, `-(age - 19)||' days'`, `-(?)||' days'`. Flipping the leading sign of the other form would give `'--2 days'`.
 
-The cases are `timestamps/interval_month`, `timestamps/interval_negative`, `timestamps/date_plus_interval` and those whose ids contain `negative_interval` or `interval_expression`. Before v0.15.0 no case gave a negative quantity or an expression, and `timestamps/date_plus_interval` did not assert SQLite.
+The cases are `timestamps/interval_month`, `timestamps/interval_negative`, `timestamps/date_plus_interval`, those whose ids contain `negative_interval` or `interval_expression`, and, for a CEL timestamp, `timestamps/timestamp_plus_interval`, `timestamps/timestamp_minus_interval` and `timestamps/timestamp_plus_interval_getMilliseconds`. Before v0.15.0 no case gave a negative quantity or an expression, and `timestamps/date_plus_interval` did not assert SQLite.
 
 **Times.** `time(s)` is `CAST(s AS TIME)`, and on SQLite `TIME(s)`, a function that gives the text of the time. `TIME('08:30:00')` does not parse on PostgreSQL, where `TIME(p)` is a type with a precision, nor on DuckDB (1.4.5, 1.5.6 and 2.0.0); on OpenSearch `fixed_time = TIME('08:30:00')` fails ("invalid to get timestampValue from value of type TIME") where the cast runs (3.5.0); and BigQuery's `TIME()` takes a `TIMESTAMP`, a `DATETIME` or three numbers, not a string (GoogleSQL time functions). SQLite has no `TIME` type, and `CAST('08:30:00' AS TIME)` is the number 8 there. Spark has a `TIME` type from 4.1 only (Spark SQL data types; literals), and the Spark text for a time, `CAST(s AS TIME)` and `x + INTERVAL ...`, needs Spark 4.1 or later; a port that targets an earlier Spark may refuse a time there, which the suite records as a gap, not as an `unsupported` dialect.
 
@@ -417,6 +417,28 @@ A fraction finer than a microsecond is not covered on any dialect. Before v0.17.
 
 On SQLite the SQLite column of the table is the form of a literal outside a comparison, such as the operand of an accessor (`timestamps/timestamp_literal_getMilliseconds`). In a comparison of two timestamps the literal is an argument of `julianday()`, as it is written ([Timestamp comparisons on SQLite](#timestamp-comparisons-on-sqlite)). A fraction of four to six digits fails there too.
 
+## Timestamps from numbers
+
+`timestamp(n)` of an int is the instant `n` seconds after the Unix epoch, 1970-01-01T00:00:00Z (cel-spec, `doc/langdef.md`, the int-to-timestamp conversion). It is written with each dialect's function from Unix seconds, whether `n` is a literal or any other int expression:
+
+| Dialect | `timestamp(n)` |
+|---|---|
+| postgresql | `to_timestamp(n)` |
+| mysql | `FROM_UNIXTIME(n)` |
+| sqlite | `datetime(n, 'unixepoch')`, and `julianday(n, 'unixepoch')` in a comparison |
+| duckdb | `to_timestamp(n)` |
+| bigquery | `TIMESTAMP_SECONDS(n)` |
+| spark | `CAST(n AS TIMESTAMP)` |
+| opensearch | `FROM_UNIXTIME(n)` |
+
+`n` is written as it stands, without parentheses, since it is the argument of a function: `timestamp(age * 60000000)` is `to_timestamp(age * 60000000)`.
+
+The cast of a string is wrong for a number on every engine but Spark, and the libraries wrote it: PostgreSQL rejects `CAST(1704067200 AS TIMESTAMP WITH TIME ZONE)` ("cannot cast type integer to timestamp with time zone", 16 and 17), DuckDB rejects `CAST(1704067200 AS TIMESTAMPTZ)` ("Unimplemented type for cast", 1.4.5, 1.5.6 and 2.0.0), MySQL's `CAST(1704067200 AS DATETIME(6))` is NULL (8.0 and 8.4), and OpenSearch's `CAST(1704067200 AS TIMESTAMP)` fails ("cast_to_timestamp function expected {[STRING],[DATE],[TIME],[TIMESTAMP]}, but got [INTEGER]", 3.5.0). BigQuery has no conversion from `INT64` to `TIMESTAMP` (GoogleSQL conversion rules) and takes `TIMESTAMP_SECONDS` (GoogleSQL timestamp functions). SQLite reads a bare number as a Julian day number, not as Unix seconds: `julianday(1704067200)` and `datetime(1704067200)` are out of range and NULL, so `julianday(n)` and `julianday(datetime(n))` select nothing, and `datetime(n)` outside a comparison is NULL. The `'unixepoch'` modifier reads the number as seconds since 1970. Spark's `CAST(n AS TIMESTAMP)` of a `BIGINT` or an `INT` reads seconds, with and without `spark.sql.ansi.enabled` (3.5.3 and 4.3.0); `timestamp_seconds(n)` gives the same.
+
+`to_timestamp` is a `timestamp with time zone` on PostgreSQL and a `TIMESTAMP WITH TIME ZONE` on DuckDB. `FROM_UNIXTIME` gives a `DATETIME` in the session time zone, which is UTC ([Tested engines](#tested-engines)).
+
+The cases are `timestamps/timestamp_of_int_compare`, `timestamps/timestamp_of_int_expression` and `timestamps/timestamp_of_int_getFullYear`. Before v0.20.0 no case had `timestamp()` of a number. Not covered: a negative `n`, an instant before 1970, which `FROM_UNIXTIME` gives as NULL on MySQL (8.0 and 8.4) and OpenSearch (3.5.0) ([Tested engines](#tested-engines)); `n` bound as a parameter; and `int(timestamp)` of the result.
+
 ## Timestamp comparisons on SQLite
 
 SQLite holds a timestamp as text, and compares text character by character. Text compares as time only when both values are written with the same number of digits in their fraction. `2024-05-01 08:00:07.1` is the instant `2024-05-01 08:00:07.100`, and as text it is less than it, a prefix; `2024-06-01 00:00:00.000` equals the whole second `2024-06-01 00:00:00` and is greater as text. The stored value may be written either way: the fixtures write each with the digits it has, and a database may hold any of them. `datetime(x, m)` also drops the fraction of `x`.
@@ -427,13 +449,14 @@ So on SQLite a comparison of two timestamps, by `==`, `!=`, `<`, `<=`, `>` or `>
 |---|---|---|
 | a column or other timestamp expression `x` | `x` | `julianday(x)` |
 | a literal `timestamp(s)`, with any fraction of up to three digits | `CAST(s AS TIMESTAMP WITH TIME ZONE)` | `julianday(s)` |
-| a timestamp and a duration, `x + d`, `x - d` | `x + INTERVAL ...` | `julianday(x, m)` |
+| a timestamp and a duration or an interval, `x + d`, `x - d` | `x + INTERVAL ...` | `julianday(x, m)` |
 | `timestamp(x)` of a string that is not a literal, or of a `dyn` value such as a field of a JSON column | `CAST(x AS TIMESTAMP WITH TIME ZONE)` | `julianday(x)` |
 | `timestamp(x)` of a timestamp `x` | `x` | as `x` alone: `julianday(x)` for a column |
+| `timestamp(n)` of an int `n` | `to_timestamp(n)` | `julianday(n, 'unixepoch')` |
 
 `m` is the modifier of the duration ([Durations](#durations)), and `julianday()` takes the modifiers `datetime()` takes: `created_at - duration("60m") < timestamp("2024-01-01T00:00:00Z")` is `julianday(created_at, '-1 hours') < julianday('2024-01-01T00:00:00Z')`. The literal is written as it is, with its `T` and `Z`, which `julianday()` reads; the `strftime()` and `datetime()` forms of [Timestamp literals](#timestamp-literals) are not used in a comparison. SQLite computes a time to the millisecond, and two values in the same millisecond have the same `julianday()`, so the comparison is exact to the millisecond, as the `%f` form was. The null-safe forms of [NULL columns](#null-columns) apply to the two `julianday()` values.
 
-`timestamp(x)` that is not of a literal is written from `x` itself: `timestamp("2024-05-01T08:00:07" + ".100Z") == updated_at` is `julianday('2024-05-01T08:00:07' || '.100Z') = julianday(updated_at)`, `timestamp(page.seen)` of a JSON field is `julianday(json_extract(page, '$.seen'))`, and `timestamp(updated_at)` is `julianday(updated_at)`; with a duration, `julianday(x, m)`. It is never `julianday(datetime(x))`: `datetime()` drops the fraction of `x` before `julianday()` reads it, and `timestamp(updated_at) == updated_at` then selects only the row stored at a whole second (`timestamps/compare_timestamp_of_concatenation`, `timestamps/compare_timestamp_of_timestamp`). Not covered: `timestamp(n)` of a number, on which the libraries differ, and a `dyn` value, which no fixture holds as a timestamp.
+`timestamp(x)` that is not of a literal is written from `x` itself: `timestamp("2024-05-01T08:00:07" + ".100Z") == updated_at` is `julianday('2024-05-01T08:00:07' || '.100Z') = julianday(updated_at)`, `timestamp(page.seen)` of a JSON field is `julianday(json_extract(page, '$.seen'))`, and `timestamp(updated_at)` is `julianday(updated_at)`; with a duration, `julianday(x, m)`. It is never `julianday(datetime(x))`: `datetime()` drops the fraction of `x` before `julianday()` reads it, and `timestamp(updated_at) == updated_at` then selects only the row stored at a whole second (`timestamps/compare_timestamp_of_concatenation`, `timestamps/compare_timestamp_of_timestamp`). `timestamp(n)` of an int is `julianday(n, 'unixepoch')` ([Timestamps from numbers](#timestamps-from-numbers)). Not covered: a `dyn` value, which no fixture holds as a timestamp.
 
 `julianday()` is in every version of SQLite. `unixepoch(x, 'subsec')` would serve as well, from SQLite 3.42.
 
@@ -975,6 +998,7 @@ Known differences from CEL that the suite records and does not hide:
 - **Milliseconds on SQLite and OpenSearch.** Both keep a timestamp to the millisecond, and compare `2024-06-01T12:00:00.2504Z` as equal to `2024-06-01T12:00:00.250Z` ([Timestamp comparisons on SQLite](#timestamp-comparisons-on-sqlite)). `timestamps/compare_finer_than_millisecond_stored` excepts both from its rows.
 - **Fractions of a second.** Two rows of the dataset have a fraction of a second in `created_at`, and the timestamp accessor cases use them: row 23 a whole number of milliseconds, row 26 not (250.4). No case yet runs `int(timestamp)` on them: CEL truncates, while the SQL expected on PostgreSQL and DuckDB rounds, and on MySQL keeps the fraction. See `casts/cast_int_epoch`.
 - **`string(timestamp)`** gives a different string on every engine, none of them CEL's. See `casts/cast_string_from_timestamp`.
+- **Instants before 1970 from a number.** `FROM_UNIXTIME(n)` is NULL for a negative `n` on MySQL (8.0 and 8.4) and OpenSearch (3.5.0), where CEL's `timestamp(-1)` is 1969-12-31T23:59:59Z. No case has one ([Timestamps from numbers](#timestamps-from-numbers)).
 - **Zones written as an offset.** CEL also accepts a zone such as `+09:00`. No case uses one yet, because the SQL the implementations emit passes it through unchanged: PostgreSQL reads `AT TIME ZONE '+09:00'` with the sign reversed (10:00 UTC becomes hour 1, not 19), and DuckDB rejects it as an unknown zone. MySQL's `CONVERT_TZ` accepts it.
 - **OpenSearch.** The SQL plugin differs from the other engines in its `NOT`, `LIKE`, `LENGTH`, `REGEXP` and lists, and does not index a JSON null. [OpenSearch](#opensearch) gives the forms the expected text uses, and what must fail. Two differences remain: Java's `(?i)` folds ASCII letters only, and its `$` also matches before a line break that ends the string, where RE2's does not (Alice followed by a line break matches `e$` there). Spark shares both. No row of the fixtures tells them apart.
 - **Accessors on Spark.** The cases for `getMilliseconds` mark Spark `unsupported`: Spark's documentation lists no millisecond field for `EXTRACT`, and nothing can be run there to settle the right form. `getSeconds` is `second()`, as above; before v0.3.0 two cases expected `EXTRACT(SECOND ...)` on Spark, which is wrong for any timestamp with a fraction.
