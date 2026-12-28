@@ -394,6 +394,35 @@ On MySQL `CAST(x AS DECIMAL)` is `DECIMAL(10, 0)`, which rounds: `CAST('1.5' AS 
 
 CEL's `double()` of a string that is not a number fails. On PostgreSQL and DuckDB the cast fails the whole query, and on SQLite and MySQL it gives 0 (MySQL with a warning). No case covers it.
 
+## Integer division
+
+CEL's `/` between two ints truncates toward zero, `-7 / 2` being -3, and so does `/` between two uints. Its `%` gives the remainder with the sign of the dividend, `-7 % 2` being -1 (cel-spec, `doc/langdef.md`; Go's `/` and `%`). Each dialect has a form that does both, for a negative operand too:
+
+| Dialect | `a / b` | `a % b` |
+|---|---|---|
+| postgresql | `a / b` | `MOD(a, b)` |
+| mysql | `a DIV b` | `MOD(a, b)` |
+| sqlite | `a / b` | `MOD(a, b)` |
+| duckdb | `a // b` | `MOD(a, b)` |
+| bigquery | `DIV(a, b)` | `MOD(a, b)` |
+| spark | `a div b` | `MOD(a, b)` |
+| opensearch | `a / b` | `a % b` |
+
+- **`/` of two integers** truncates on PostgreSQL (16, 17), SQLite and OpenSearch (3.5.0, two `LONG`s). MySQL's `/` gives a `DECIMAL` (`7 / 2` is 3.5000, 8.0 and 8.4) and DuckDB's a `DOUBLE` (1.4.5, 1.5.6, 2.0.0), BigQuery's a `FLOAT64` (GoogleSQL operators) and Spark's a `DOUBLE`, so `age / 7 = 4` selected nothing there.
+- **The truncating forms.** MySQL's `DIV`, DuckDB's `//` (`-7 // 2` is -3 on 1.4.5, 1.5.6 and 2.0.0, and exact for a `BIGINT` beyond 2^53, where `CAST(TRUNC(a / b) AS BIGINT)` is not), BigQuery's `DIV` ("`DIV(12, -7)` is -1", GoogleSQL mathematical functions) and Spark's `div` (3.5.3 and 4.3.0, with and without `spark.sql.ansi.enabled`) truncate. `DIV`, `//` and `div` bind as tightly as `*` and associate to the left, so an operand is in parentheses where it would be for `/`: `(age - 40) DIV 7`, `age DIV 2 * 2`. BigQuery's `DIV` takes its operands as arguments, without parentheses.
+- **`%`.** `MOD()` has the sign of the dividend on every dialect but OpenSearch, whose `MOD(-10, 7)` is 4, the sign of the divisor; its `%` has the sign of the dividend, `(age - 40) % 7` (3.5.0). PostgreSQL's `%`, MySQL's, DuckDB's and Spark's would serve as well as `MOD()`; the suite keeps `MOD()`, which it wrote before. SQLite's `MOD()` is a `REAL`, `MOD(-7, 2)` being -1.0, which compares equal to the integer.
+- **A JSON int.** A value of a `map<string,int>` variable is written as a number of the dialect's numeric type ([JSON numbers](#json-numbers)), a `numeric` on PostgreSQL and a `DOUBLE` on DuckDB and Spark, whose quotient is not truncated. As an operand of `/` or `%` it is cast to the dialect's integer type; see [JSON numbers](#json-numbers).
+
+**Division by zero.** CEL fails where the divisor is 0, and the row is not selected ([`rows`](#rows)). The engines differ: PostgreSQL (16, 17), DuckDB 2.0.0, BigQuery (by its documentation) and Spark with ANSI mode (3.5.3, 4.3.0) fail the whole query ("division by zero", `DIVIDE_BY_ZERO`), and MySQL, SQLite, DuckDB 1.4.5 and 1.5.6, Spark without ANSI mode and OpenSearch give NULL. So:
+
+- A divisor that is an int literal other than 0 is written as it stands.
+- A divisor that is the literal 0, `age / 0` or `age % 0`, fails in CEL on every row, and conversion must fail with `invalid-arguments` on every dialect (`operators/int_division_by_zero`, `operators/int_modulo_by_zero`), as a negative literal offset to `indexOf` does ([`indexOf` with an offset](#indexof-with-an-offset)).
+- Any other divisor is written `NULLIF(d, 0)`, which is NULL where CEL fails, on every engine and in every mode: `age / NULLIF(age - 30, 0)`, `age DIV NULLIF(age - 30, 0)`, `DIV(age, NULLIF(age - 30, 0))`, `MOD(age, NULLIF(age - 30, 0))`, `age % NULLIF(age - 30, 0)` on OpenSearch, which runs it on the current engine (3.5.0). `d` is written as an argument, without parentheses (`operators/int_division_by_expression`, `operators/int_modulo_by_expression`).
+
+The literal is checked in the CEL expression. In the parameterized conversion it is bound as any int literal is, with no `NULLIF`, since conversion has already checked it.
+
+`/` and `%` between doubles are not affected: CEL's double division is the engines' `/` of doubles ([Double literals](#double-literals)). The cases are those beginning `operators/int_division` and `operators/int_modulo`, and `timestamps/timestamp_of_int_division`, where the quotient is the argument of `timestamp()`. Before v0.21.0 no case divided two ints, `operators/modulo` took positive operands only, and its OpenSearch text was `MOD(5, 3) = 2`. Not covered: uint operands, which no environment declares; an int that overflows, such as the most negative int divided by -1, which CEL rejects.
+
 ## Timestamp literals
 
 `timestamp(s)` of a string literal is `CAST(s AS TIMESTAMP WITH TIME ZONE)` on PostgreSQL, `CAST(s AS TIMESTAMPTZ)` on DuckDB and `CAST(s AS TIMESTAMP)` on BigQuery, Spark and OpenSearch, whatever its fraction of a second. On MySQL and SQLite the form depends on the fraction:
@@ -557,7 +586,7 @@ The same text is written on every dialect, wherever the literal is, and however 
 
 Written as an integer, the literal changes the result wherever the other operand is an integer in SQL:
 
-- **Integer division.** On PostgreSQL and SQLite, `/` between two integers truncates toward zero: `7 / 4` is 1 and `-3 / 2` is -1, where `7.0 / 4.0` is 1.75 and `-3.0 / 2.0` is -1.5. On SQLite a JSON number that is a whole number is an integer, whatever its CEL type, so `((json_extract(x, '$.k')) + 0) / 2` truncates too. MySQL's `/` and DuckDB's `/` (1.4.5, 1.5.6 and 2.0.0) give a fraction for two integers, so on those two engines either text selects the same rows.
+- **Integer division.** On PostgreSQL and SQLite, `/` between two integers truncates toward zero: `7 / 4` is 1 and `-3 / 2` is -1, where `7.0 / 4.0` is 1.75 and `-3.0 / 2.0` is -1.5. On SQLite a JSON number that is a whole number is an integer, whatever its CEL type, so `((json_extract(x, '$.k')) + 0) / 2` truncates too. MySQL's `/` and DuckDB's `/` (1.4.5, 1.5.6 and 2.0.0) give a fraction for two integers, so on those two engines either text selects the same rows. CEL's `/` of two ints is integer division, written by [Integer division](#integer-division); the double literal keeps the division of doubles.
 - **Overflow.** On PostgreSQL and DuckDB a literal such as `100000` is a 32-bit integer, and `100000 * 100000` fails ("integer out of range"; "Overflow in multiplication of INT32").
 
 In CEL a double cannot be divided by or multiplied with an int, so `age / 2.0` fails to compile; the cases divide a double column, a JSON number, or another literal.
@@ -591,6 +620,22 @@ Membership of a JSON number in a literal list of numbers is written the same way
 Uncast, the text fails on PostgreSQL in arithmetic (`x->>'k' + 1` is `x->>('k' + 1)`) and against a column (`integer = text`), and on DuckDB and BigQuery in arithmetic. BigQuery has no `::` cast. See `json/json_int_comparison`, `json/json_int_arithmetic` and `json/json_int_compared_with_expression`.
 
 As an operand of `*`, `/`, `%` or unary minus the form is written in parentheses, on every dialect: `((x->>'k')::numeric) * 1.5`, `((x->>'$.k') + 0) * 1.5`. Without them MySQL, SQLite and Spark read `(x->>'$.k') + 0 * 1.5` as the value plus 0.
+
+**A JSON int in integer division.** A value whose CEL type is `int`, such as a value of a `map<string,int>` variable, that is an operand of `/` or `%` with an int, at any depth of the arithmetic that forms the operand, is cast to the dialect's integer type in place of the form above, so that the division truncates ([Integer division](#integer-division)):
+
+| Dialect | Form |
+|---|---|
+| postgresql | `CAST(x->>'k' AS BIGINT)` |
+| mysql | `CAST(x->>'$.k' AS SIGNED)` |
+| sqlite | `CAST(json_extract(x, '$.k') AS INTEGER)` |
+| duckdb | `CAST(x->>'k' AS BIGINT)` |
+| bigquery | `CAST(JSON_VALUE(x, '$.k') AS INT64)` |
+| spark | `CAST(get_json_object(x, '$.k') AS BIGINT)` |
+| opensearch | `(x.k)`, a `long` already |
+
+`string_int_map.one / 2` is `CAST(string_int_map->>'one' AS BIGINT) / 2`, and `(string_int_map.one - 4) / 2` is `(CAST(string_int_map->>'one' AS BIGINT) - 4) / 2`. A cast is one term and takes no parentheses of its own; OpenSearch's form keeps them, `((string_int_map.one)) / 2`. The numeric form is wrong there on four dialects: PostgreSQL's `numeric` divides exactly, `1 / 2` being 0.5 (16, 17); DuckDB's `//` of a `DOUBLE` is not truncated (1.4.5, 1.5.6, 2.0.0); Spark's `div` rejects a `DOUBLE` without ANSI mode ("the left and right operands of the binary operator have incompatible types", 3.5.3 and 4.3.0); and BigQuery's `DIV` takes no `FLOAT64` (GoogleSQL mathematical functions). MySQL's `DIV` and SQLite's `/` happen to give the right quotient of the numeric form; they are cast too, so that the rule is one. Elsewhere, compared with a number or an operand of `+`, `-` or `*`, the value keeps the numeric form above, which is exact for the ints the fixtures hold (`json/json_int_divided`, `json/json_int_divided_negative`).
+
+As the argument of `timestamp()`, the numeric form serves on the engines: `to_timestamp(numeric)`, `FROM_UNIXTIME` of a `DOUBLE`, and Spark's `CAST(DOUBLE AS TIMESTAMP)` with and without ANSI mode read whole seconds as for an int (`json/json_int_in_timestamp`). BigQuery's `TIMESTAMP_SECONDS` takes an `INT64` only, and that case does not assert BigQuery. Before v0.21.0 no case divided a JSON int or took `timestamp()` of one.
 
 The rule is the same for a JSON value whose CEL type is `dyn`, such as a field of a JSON column or of an element of a JSON list, when it is compared with a number or is an operand of arithmetic with one: the other operand says that it is a number. A field of the iteration variable of a comprehension over a list of objects (see [JSON lists](#json-lists)) is converted like any other, with the iteration variable in place of the column: `(i->>'qty')::numeric` over `jsonb_array_elements`, `(i.value->>'$.qty') + 0` over `JSON_TABLE`, `(json_extract(i.value, '$.qty')) + 0` over `json_each`, `(i->>'qty')::DOUBLE` over `UNNEST(CAST(... AS JSON[]))`, `CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)`, `(get_json_object(i, '$.qty')) + 0`. Uncast, `i->>'qty' > 5` fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB. See the cases whose ids contain `objects_number`.
 

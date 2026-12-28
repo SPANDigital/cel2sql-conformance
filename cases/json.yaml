@@ -2855,3 +2855,76 @@
   rows:
     dataset: product
     ids: [1, 4, 5, 7]
+
+- id: json/json_int_divided
+  note: |-
+    A value of a map<string,int> variable divided by an int. In CEL string_int_map.one is an int and 1 / 2 is 0, on rows 1 and 3, the rows with the key; CEL fails on the others. In the numeric form of SPEC.md, "JSON numbers", the quotient was 0.5 on PostgreSQL (numeric) and DuckDB (DOUBLE), which selected nothing (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0), Spark's div rejected the DOUBLE without ANSI mode (3.5.3 and 4.3.0), and BigQuery's DIV takes no FLOAT64. As an operand of / the value is cast to the dialect's integer type (SPEC.md, "JSON numbers", "Integer division"); OpenSearch's long needs no cast.
+  cel: string_int_map.one / 2 == 0
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CAST(string_int_map->>'one' AS BIGINT) / 2 = 0
+    mysql: |-
+      CAST(string_int_map->>'$.one' AS SIGNED) DIV 2 = 0
+    sqlite: |-
+      CAST(json_extract(string_int_map, '$.one') AS INTEGER) / 2 = 0
+    duckdb: |-
+      CAST(string_int_map->>'one' AS BIGINT) // 2 = 0
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64), 2) = 0
+    spark: |-
+      CAST(get_json_object(string_int_map, '$.one') AS BIGINT) div 2 = 0
+    opensearch: ((string_int_map.one)) / 2 = 0
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_int_divided_negative
+  note: |-
+    A JSON int in arithmetic that is divided: (1 - 4) / 2 is -1 in CEL, truncated toward zero, on rows 1 and 3. The value is cast to the dialect's integer type inside the dividend, which is in parentheses (SPEC.md, "JSON numbers"). In the numeric form the quotient was -1.5 on PostgreSQL and DuckDB, and on DuckDB // of a DOUBLE is not truncated either.
+  cel: (string_int_map.one - 4) / 2 == -1
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (CAST(string_int_map->>'one' AS BIGINT) - 4) / 2 = -1
+    mysql: |-
+      (CAST(string_int_map->>'$.one' AS SIGNED) - 4) DIV 2 = -1
+    sqlite: |-
+      (CAST(json_extract(string_int_map, '$.one') AS INTEGER) - 4) / 2 = -1
+    duckdb: |-
+      (CAST(string_int_map->>'one' AS BIGINT) - 4) // 2 = -1
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64) - 4, 2) = -1
+    spark: |-
+      (CAST(get_json_object(string_int_map, '$.one') AS BIGINT) - 4) div 2 = -1
+    opensearch: ((string_int_map.one) - 4) / 2 = -1
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_int_in_timestamp
+  note: |-
+    timestamp() of arithmetic on a JSON int: 1 + 1704103199 is 2024-01-01T10:00:00Z, row 1's created_at; row 3 has the key too, and another created_at. The JSON int keeps the numeric form of SPEC.md, "JSON numbers", which every engine reads as whole seconds: to_timestamp(numeric) on PostgreSQL 16 and 17, FROM_UNIXTIME of a DOUBLE on MySQL 8.0 and 8.4, to_timestamp(DOUBLE) on DuckDB 1.4.5, 1.5.6 and 2.0.0, CAST(DOUBLE AS TIMESTAMP) on Spark 3.5.3 and 4.3.0 with and without ANSI mode, FROM_UNIXTIME on OpenSearch 3.5.0.
+  cel: timestamp(string_int_map.one + 1704103199) == created_at
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      to_timestamp((string_int_map->>'one')::numeric + 1704103199) = created_at
+    mysql: |-
+      FROM_UNIXTIME((string_int_map->>'$.one') + 0 + 1704103199) = created_at
+    sqlite: |-
+      julianday((json_extract(string_int_map, '$.one')) + 0 + 1704103199, 'unixepoch') = julianday(created_at)
+    duckdb: |-
+      to_timestamp((string_int_map->>'one')::DOUBLE + 1704103199) = created_at
+    spark: |-
+      CAST((get_json_object(string_int_map, '$.one')) + 0 + 1704103199 AS TIMESTAMP) = created_at
+    opensearch: FROM_UNIXTIME((string_int_map.one) + 1704103199) = created_at
+  unsupported:
+    bigquery: |-
+      TIMESTAMP_SECONDS takes an INT64, and the numeric form of a JSON int on BigQuery is a FLOAT64 (GoogleSQL timestamp functions). Whether a JSON int is cast to INT64 there, or everywhere it is used as an int, is not settled (SPEC.md, "JSON numbers").
+  rows:
+    dataset: people
+    ids: [1]

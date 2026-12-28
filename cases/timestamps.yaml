@@ -1572,3 +1572,21 @@
   rows:
     dataset: people
     ids: [23, 26]
+
+- id: timestamps/timestamp_of_int_division
+  note: |-
+    timestamp(n) of an integer quotient. 3408138001 / 2 is 1704069000 in CEL, 2024-01-01T00:30:00Z, row 2's created_at. With / on MySQL, DuckDB, BigQuery or Spark the quotient is 1704069000.5, an instant half a second later, and FROM_UNIXTIME and to_timestamp keep the half: nothing was selected on MySQL 8.0 and 8.4 and DuckDB 1.4.5, 1.5.6 and 2.0.0. The quotient is written by SPEC.md, "Integer division", as the argument of the form of SPEC.md, "Timestamps from numbers".
+  cel: timestamp(3408138001 / 2) == created_at
+  env: default
+  sql:
+    postgresql: to_timestamp(3408138001 / 2) = created_at
+    mysql: FROM_UNIXTIME(3408138001 DIV 2) = created_at
+    sqlite: |-
+      julianday(3408138001 / 2, 'unixepoch') = julianday(created_at)
+    duckdb: to_timestamp(3408138001 // 2) = created_at
+    bigquery: TIMESTAMP_SECONDS(DIV(3408138001, 2)) = created_at
+    spark: CAST(3408138001 div 2 AS TIMESTAMP) = created_at
+    opensearch: FROM_UNIXTIME(3408138001 / 2) = created_at
+  rows:
+    dataset: people
+    ids: [2]
