@@ -1579,6 +1579,63 @@
     dataset: product
     ids: [2, 4, 5]
 
+- id: json/json_dyn_list_exists_negated_concat
+  note: |-
+    ! of exists() over a list read from a JSON key, comparing the element with an expression that is not a literal, a parameter or a column. Row 7's labels are [null, "new"]: CEL's null == "Odd!" is false, so exists() is false and the row is selected; so are rows 1, 2, 4 and 5, none of whose labels is the name followed by !. Rows 3 and 6 have no labels, and CEL fails there. Spark's exists() is NULL where the predicate is NULL on an element and true on none, so with l = concat(product.name, '!') it was NULL on row 7, and NOT of it did not select the row (3.5.3, with and without ANSI mode); the element is compared null-safely, as with a literal (SPEC.md, "Comprehensions on Spark"). The other dialects pass over the NULL element in EXISTS (... WHERE ...), and keep =. On OpenSearch a missing list and an empty one both have no values, so conversion must fail, as in json/json_dyn_list_exists_negated.
+  cel: |-
+    !product.metadata.labels.exists(l, l == product.name + "!")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE l = product.name || '!') END)
+    mysql: |-
+      NOT (CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = CONCAT(product.name, '!')) > 0 END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE l.value = product.name || '!') END)
+    duckdb: |-
+      NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE l = product.name || '!') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = product.name || '!') END)
+    spark: |-
+      NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l <=> concat(product.name, '!'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4, 5, 7]
+    except:
+      mysql: |-
+        Comparing a JSON_TABLE column with product.name fails on the fixtures' collation ("Illegal mix of collations", 8.0 and 8.4), as in comprehensions/all_literal_list_string_column. With the default collation on both sides the expected text selects rows 1, 2, 4, 5 and 7.
+
+- id: json/json_dyn_list_nested_exists_negated_concat
+  note: |-
+    ! of an exists() inside the predicate of another, comparing the inner element with the outer one followed by !. Row 7's labels are [null, "new"]: for y = "new" no label is "new!", CEL's null == "new!" being false, so the inner exists() is false, its negation true, and the row is selected, whatever y = null gives (CEL fails on null + "!"). Rows 1, 2 and 4 are selected the same way; row 5's labels are empty, and rows 3 and 6 have none. On Spark the inner exists() with x = concat(y, '!') was NULL for y = 'new' on row 7, because of the NULL element, and the row was not selected (3.5.3, with and without ANSI mode); the element is compared null-safely (SPEC.md, "Comprehensions on Spark"). On OpenSearch no comprehension is translated inside another.
+  cel: |-
+    product.metadata.labels.exists(y, !product.metadata.labels.exists(x, x == y + "!"))
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS y WHERE NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS x WHERE x = y || '!') END))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS y WHERE NOT (CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = CONCAT(y.value, '!')) > 0 END)) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS y WHERE NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS x WHERE x.value = y.value || '!') END))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(y) WHERE NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(x) WHERE x = y || '!') END))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS y WHERE NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE x = y || '!') END))
+    spark: |-
+      exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), y -> NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> x <=> concat(y, '!')))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4, 7]
+
 - id: json/json_dyn_list_all
   note: |-
     all() over a list read from a JSON key. all() is NOT EXISTS of the negated predicate, which is true over no rows, so without a guard it selects row 3, which has no labels and on which CEL fails, wherever the all() stands. So all() over such a list is always guarded, CASE WHEN <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty, and all() of an empty list is true. From v0.16.0 an element of a list of scalars is compared as a column is, and l != "new" is null-safe (json/json_dyn_list_exists_not_equals_null_element; SPEC.md, "NULL columns"). Row 7's labels are [null, "new"], so all() is false there. Before v0.16.0 it was l != 'new'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
