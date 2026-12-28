@@ -50,7 +50,7 @@
 
 - id: comprehensions/exists_one
   note: |-
-    Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     string_list.exists_one(x, x == "unique")
   env: default
@@ -66,7 +66,7 @@
     bigquery: |-
       (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
     spark: |-
-      size(filter(string_list, x -> x = 'unique')) = 1
+      array_size(filter(string_list, x -> x = 'unique')) = 1
   error:
     dialects: [opensearch]
   rows:
@@ -96,7 +96,7 @@
 
 - id: comprehensions/filter_size
   note: |-
-    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     size(string_list.filter(x, x != "bad")) == 1
   env: default
@@ -112,13 +112,39 @@
     bigquery: |-
       ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad')) = 1
     spark: |-
-      size(filter(string_list, x -> NOT (x <=> 'bad'))) = 1
+      array_size(filter(string_list, x -> NOT (x <=> 'bad'))) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: people
     ids: [3, 15]
+
+- id: comprehensions/filter_size_null_list
+  note: |-
+    size() of filter() of a NULL list. Row 28's string_list is NULL, which is CEL's null, and CEL fails on filter() of it, so no row is selected: no size is negative. On Spark filter(NULL, ...) is NULL, and size(NULL) is -1 without ANSI mode (spark.sql.legacy.sizeOfNull), so size(filter(...)) < 0 selected row 28 (3.5.3, and 4.3.0 with ANSI off); array_size(NULL) is NULL whatever the settings (SPEC.md, "NULL list columns"). On the other dialects the size of the filtered list is 0 for a NULL list, which no negative bound selects; a bound that 0 passes is not covered (SPEC.md, "NULL list columns").
+  cel: |-
+    size(string_list.filter(x, x != "bad")) < 0
+  env: default
+  sql:
+    postgresql: |-
+      COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad'), 1), 0) < 0
+    mysql: |-
+      COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'bad'))), 0) < 0
+    sqlite: |-
+      COALESCE(json_array_length((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value IS NOT 'bad')), 0) < 0
+    duckdb: |-
+      COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM 'bad')), 0) < 0
+    bigquery: |-
+      ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad')) < 0
+    spark: |-
+      array_size(filter(string_list, x -> NOT (x <=> 'bad'))) < 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
 
 - id: comprehensions/map_transform
   note: |-
@@ -228,7 +254,7 @@
 
 - id: comprehensions/exists_one_literal_list
   note: |-
-    exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: '[10, 20, 30].exists_one(x, x > age)'
   env: default
   sql:
@@ -238,7 +264,7 @@
     sqlite: (SELECT COUNT(*) FROM json_each(json_array(10, 20, 30)) AS x WHERE x.value > age) = 1
     duckdb: (SELECT COUNT(*) FROM UNNEST([10, 20, 30]) AS _t(x) WHERE x > age) = 1
     bigquery: (SELECT COUNT(*) FROM UNNEST([10, 20, 30]) AS x WHERE x > age) = 1
-    spark: size(filter(array(10, 20, 30), x -> x > age)) = 1
+    spark: array_size(filter(array(10, 20, 30), x -> x > age)) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -556,7 +582,7 @@
 
 - id: comprehensions/exists_one_negated
   note: |-
-    ! of exists_one() over a list column. Only row 3 holds unique exactly once; row 16 holds it twice. Row 28's string_list is NULL, and CEL fails there. exists_one() is a COUNT(*) compared with 1, which is 0 over the no rows a NULL list gives; away from the top it is guarded as exists() is (SPEC.md, "NULL list columns"). BigQuery stores no NULL array. OpenSearch translates no exists_one(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of exists_one() over a list column. Only row 3 holds unique exactly once; row 16 holds it twice. Row 28's string_list is NULL, and CEL fails there. exists_one() is a COUNT(*) compared with 1, which is 0 over the no rows a NULL list gives; away from the top it is guarded as exists() is (SPEC.md, "NULL list columns"). BigQuery stores no NULL array. OpenSearch translates no exists_one(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). The list guard on Spark, CASE WHEN string_list IS NOT NULL THEN ... END, was there only because of that -1, and goes.
   cel: |-
     !string_list.exists_one(x, x == "unique")
   env: default
@@ -572,7 +598,7 @@
     bigquery: |-
       NOT (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
     spark: |-
-      NOT (CASE WHEN string_list IS NOT NULL THEN size(filter(string_list, x -> x = 'unique')) = 1 END)
+      NOT (array_size(filter(string_list, x -> x = 'unique')) = 1)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
