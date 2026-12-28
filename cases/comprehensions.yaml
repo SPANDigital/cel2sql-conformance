@@ -740,3 +740,45 @@
   rows:
     dataset: people
     ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+
+- id: comprehensions/exists_negated_element_vs_conditional
+  note: |-
+    ! of exists() comparing the element with a conditional one of whose branches is a column. Row 29's active is true and its name NULL, CEL's null, so "a" == null is false, exists() false, and the row is selected; rows 11 and 12, named a, are not; row 2's active is false, and "a" == "x" is false. The conditional's NULL can be CEL's null, so on Spark it is not tested itself; only its condition is, whose NULL is CEL's error: CASE WHEN active IS NOT NULL THEN x <=> (CASE ... END) END (SPEC.md, "Comprehensions on Spark"). Testing the whole conditional, CASE WHEN (CASE ... END) IS NOT NULL THEN ..., made the predicate NULL on row 29 and dropped it (3.5.3 and 4.3.0, with and without ANSI mode). The other dialects pass over the NULL comparison on row 29 in EXISTS (... WHERE ...), which is CEL's false. On OpenSearch ! of exists() over a literal list fails.
+  cel: |-
+    !["a"].exists(x, x == (active ? name : "x"))
+  env: default
+  sql:
+    postgresql: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS x WHERE x = (CASE active WHEN TRUE THEN name WHEN FALSE THEN 'x' END))
+    mysql: |-
+      NOT (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('a'), '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = (CASE active WHEN TRUE THEN name WHEN FALSE THEN 'x' END)) > 0
+    sqlite: |-
+      NOT EXISTS (SELECT 1 FROM json_each(json_array('a')) AS x WHERE x.value = (CASE active WHEN TRUE THEN name WHEN FALSE THEN 'x' END))
+    duckdb: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(['a']) AS _t(x) WHERE x = (CASE active WHEN TRUE THEN name WHEN FALSE THEN 'x' END))
+    bigquery: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(['a']) AS x WHERE x = (CASE active WHEN TRUE THEN name WHEN FALSE THEN 'x' END))
+    spark: |-
+      NOT exists(array('a'), x -> CASE WHEN active IS NOT NULL THEN x <=> (CASE active WHEN TRUE THEN name WHEN FALSE THEN 'x' END) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+    except:
+      mysql: |-
+        Comparing a JSON_TABLE column with name fails on the fixtures' collation ("Illegal mix of collations", 8.0 and 8.4), as in comprehensions/all_literal_list_string_column. With the default collation on both sides the expected text selects the same rows.
+
+- id: comprehensions/exists_negated_element_vs_conditional_null_condition
+  note: |-
+    As comprehensions/exists_negated_element_vs_conditional, with a condition that is NULL on a row. Row 29's adult is true and its name NULL, CEL's null, and the row is selected; row 24's adult is NULL, CEL fails on the conditional, and the row is not selected; row 11, named a, is not either. On Spark the comparison is tested with the condition only: CASE WHEN adult IS NOT NULL THEN x <=> (CASE adult ... END) END (SPEC.md, "Comprehensions on Spark"). x <=> (CASE ...) with no test selected row 24, and a test of the whole conditional dropped row 29 (3.5.3 and 4.3.0, with and without ANSI mode). The other dialects pass over the NULL comparison in EXISTS (... WHERE ...), and select row 24; they are not asserted. The case has no rows, since only its Spark text is asserted and the self-check does not run Spark: CEL selects rows 1 to 10, 12 to 23 and 25 to 29 of people, and so does the Spark text on 3.5.3 and 4.3.0, with and without ANSI mode.
+  cel: |-
+    !["a"].exists(x, x == (adult ? name : "x"))
+  env: default
+  sql:
+    spark: |-
+      NOT exists(array('a'), x -> CASE WHEN adult IS NOT NULL THEN x <=> (CASE adult WHEN TRUE THEN name WHEN FALSE THEN 'x' END) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
