@@ -1,6 +1,6 @@
 - id: comprehensions/all
   note: |-
-    On DuckDB before 2.0, UNNEST(list) AS x names the row, a struct, and not the element. AS _t(x) names the element on every version. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its all(); NOT EXISTS is true over the no rows a NULL list gives, so all() over a list column is guarded wherever it stands, CASE WHEN <list> IS NOT NULL THEN ... END, as a list read from a JSON key is. BigQuery stores no NULL array, and is not guarded. Before v0.16.0 the case expected the bare NOT EXISTS (SPEC.md, "NULL list columns"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    On DuckDB before 2.0, UNNEST(list) AS x names the row, a struct, and not the element. AS _t(x) names the element on every version. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its all(); NOT EXISTS is true over the no rows a NULL list gives, so all() over a list column is guarded wherever it stands, CASE WHEN <list> IS NOT NULL THEN ... END, as a list read from a JSON key is. BigQuery stores no NULL array, and is not guarded. Before v0.16.0 the case expected the bare NOT EXISTS (SPEC.md, "NULL list columns"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.all(x, x != "bad")
   env: default
@@ -25,7 +25,7 @@
 
 - id: comprehensions/exists
   note: |-
-    On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch"). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.exists(x, x == "good")
   env: default
@@ -50,7 +50,7 @@
 
 - id: comprehensions/exists_one
   note: |-
-    Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.exists_one(x, x == "unique")
   env: default
@@ -75,7 +75,7 @@
 
 - id: comprehensions/filter
   note: |-
-    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.filter(x, x != "bad")
   env: default
@@ -96,7 +96,7 @@
 
 - id: comprehensions/filter_size
   note: |-
-    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     size(string_list.filter(x, x != "bad")) == 1
   env: default
@@ -122,7 +122,7 @@
 
 - id: comprehensions/map_transform
   note: |-
-    Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.map(x, x + "_suffix")
   env: default
@@ -143,7 +143,7 @@
 
 - id: comprehensions/map_transform_membership
   note: |-
-    Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     "good_suffix" in string_list.map(x, x + "_suffix")
   env: default
@@ -170,7 +170,7 @@
 
 - id: comprehensions/all_int_list
   note: |-
-    all() over a list of ints. Only row 2's scores hold a value under 60; an empty list satisfies all(). On MySQL the element is TEXT from JSON_TABLE, and the comparison with an integer is numeric. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its all(); NOT EXISTS is true over the no rows a NULL list gives, so all() over a list column is guarded wherever it stands, CASE WHEN <list> IS NOT NULL THEN ... END, as a list read from a JSON key is. BigQuery stores no NULL array, and is not guarded. Before v0.16.0 the case expected the bare NOT EXISTS (SPEC.md, "NULL list columns"). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of ints. Only row 2's scores hold a value under 60; an empty list satisfies all(). On MySQL the element is TEXT from JSON_TABLE, and the comparison with an integer is numeric. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its all(); NOT EXISTS is true over the no rows a NULL list gives, so all() over a list column is guarded wherever it stands, CASE WHEN <list> IS NOT NULL THEN ... END, as a list read from a JSON key is. BigQuery stores no NULL array, and is not guarded. Before v0.16.0 the case expected the bare NOT EXISTS (SPEC.md, "NULL list columns"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: scores.all(s, s >= 60)
   env: default
   sql:
@@ -190,7 +190,7 @@
 
 - id: comprehensions/exists_outer_column
   note: |-
-    The predicate refers to a column of the row as well as to the element. Row 1's 85 is under 90, three times its age; row 2's 55 is not under 51. From v0.11.0 conversion must fail on OpenSearch: a list of scalars is a multi-valued field, and a predicate that uses another column runs as a script, which sees one value of the list (the smallest), so no SQL tests every element: scores > 86 + 0 * age selects nothing, where scores > 86 selects row 1 (SPEC.md, "OpenSearch"). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    The predicate refers to a column of the row as well as to the element. Row 1's 85 is under 90, three times its age; row 2's 55 is not under 51. From v0.11.0 conversion must fail on OpenSearch: a list of scalars is a multi-valued field, and a predicate that uses another column runs as a script, which sees one value of the list (the smallest), so no SQL tests every element: scores > 86 + 0 * age selects nothing, where scores > 86 selects row 1 (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: scores.exists(s, s < age * 3)
   env: default
   sql:
@@ -210,7 +210,7 @@
 
 - id: comprehensions/exists_literal_list
   note: |-
-    exists() over a literal list, compared with a column of the row. Rows 2 and 3 are 17 and 45. On OpenSearch there is no FROM over a literal list; exists() over one is the OR of the predicate with each element in place of the variable (SPEC.md, "OpenSearch"). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a literal list, compared with a column of the row. Rows 2 and 3 are 17 and 45. On OpenSearch there is no FROM over a literal list; exists() over one is the OR of the predicate with each element in place of the variable (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '[17, 45].exists(a, a == age)'
   env: default
   sql:
@@ -228,7 +228,7 @@
 
 - id: comprehensions/exists_one_literal_list
   note: |-
-    exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '[10, 20, 30].exists_one(x, x > age)'
   env: default
   sql:
@@ -248,7 +248,7 @@
 
 - id: comprehensions/all_literal_list_string_column
   note: |-
-    all() over a literal list of strings, compared with a string column. Rows 11, 12 and 13 are named a or b. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a literal list of strings, compared with a string column. Rows 11, 12 and 13 are named a or b. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     ["a", "b"].all(x, x != name)
   env: default
@@ -277,7 +277,7 @@
 
 - id: comprehensions/exists_starts_with_element
   note: |-
-    startsWith() whose prefix is the element, not a literal, so the wildcards in it are escaped in SQL with REPLACE. Unescaped, the prefix 5_ would match row 19, 555-1234. On MySQL || is logical OR, so the prefix and '%' are joined with CONCAT: REPLACE(...) || '%' is a syntax error before ESCAPE on 8.0 and 8.4. On OpenSearch there is no FROM over a literal list; exists() over one is the OR of the predicate with each element in place of the variable, and startsWith() is LOCATE(prefix, s) = 1, since LIKE ignores case there (SPEC.md, "OpenSearch"). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    startsWith() whose prefix is the element, not a literal, so the wildcards in it are escaped in SQL with REPLACE. Unescaped, the prefix 5_ would match row 19, 555-1234. On MySQL || is logical OR, so the prefix and '%' are joined with CONCAT: REPLACE(...) || '%' is a syntax error before ESCAPE on 8.0 and 8.4. On OpenSearch there is no FROM over a literal list; exists() over one is the OR of the predicate with each element in place of the variable, and startsWith() is LOCATE(prefix, s) = 1, since LIKE ignores case there (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     ["5_", "Al"].exists(p, name.startsWith(p))
   env: default
@@ -305,7 +305,7 @@
 
 - id: comprehensions/map_then_exists
   note: |-
-    exists() over the result of map(). On MySQL, JSON_TABLE((SELECT JSON_ARRAYAGG(...) FROM JSON_TABLE(string_list, ...)), ...) fails on 8.0 and 8.4 ("Unknown column 'string_list' in 'a table function argument'"): a subquery in the argument of JSON_TABLE does not see the row's columns. The mapped values are a derived table instead, which does. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over the result of map(). On MySQL, JSON_TABLE((SELECT JSON_ARRAYAGG(...) FROM JSON_TABLE(string_list, ...)), ...) fails on 8.0 and 8.4 ("Unknown column 'string_list' in 'a table function argument'"): a subquery in the argument of JSON_TABLE does not see the row's columns. The mapped values are a derived table instead, which does. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.map(x, x + "!").exists(y, y == "good!")
   env: default
@@ -331,7 +331,7 @@
 
 - id: comprehensions/filter_then_exists
   note: |-
-    exists() over the result of filter(). On MySQL the filtered elements are a derived table, for the reason given in comprehensions/map_then_exists. Row 15 holds good and bad. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over the result of filter(). On MySQL the filtered elements are a derived table, for the reason given in comprehensions/map_then_exists. Row 15 holds good and bad. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.filter(x, x != "bad").exists(y, y == "good")
   env: default
@@ -357,7 +357,7 @@
 
 - id: comprehensions/nested_exists
   note: |-
-    A comprehension inside another, over the same column, whose predicate uses both iteration variables. Rows 1 and 15 hold two different strings; row 16 holds unique twice. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses the outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    A comprehension inside another, over the same column, whose predicate uses both iteration variables. Rows 1 and 15 hold two different strings; row 16 holds unique twice. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses the outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: string_list.exists(x, string_list.exists(y, x != y))
   env: default
   sql:
@@ -377,7 +377,7 @@
 
 - id: comprehensions/nesting_at_limit
   note: |-
-    Three comprehensions nested, the most a port converts by default (see SPEC.md, "Limits"). The innermost refers to the outermost variable. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses an outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    Three comprehensions nested, the most a port converts by default (see SPEC.md, "Limits"). The innermost refers to the outermost variable. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses an outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: string_list.exists(a, string_list.exists(b, string_list.exists(c, a != c)))
   env: default
   sql:
@@ -408,7 +408,7 @@
 
 - id: comprehensions/exists_negated
   note: |-
-    NOT before exists(). On MySQL exists() is a COUNT(*) comparison, and NOT binds more loosely than >, so NOT (SELECT COUNT(*) ...) > 0 is NOT ((...) > 0). Only row 1 holds a. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its exists(). EXISTS is false over the no rows a NULL list gives, and its NOT selected row 28; away from the top exists() over a list column is guarded, NOT (CASE WHEN string_list IS NOT NULL THEN EXISTS (...) END). BigQuery stores no NULL array, and is not guarded. OpenSearch cannot tell a NULL list from an empty one, both having no values, and from v0.16.0 conversion must fail there. Before v0.16.0 the case expected NOT EXISTS (...), and NOT string_list = 'a' on OpenSearch (SPEC.md, "NULL list columns"). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    NOT before exists(). On MySQL exists() is a COUNT(*) comparison, and NOT binds more loosely than >, so NOT (SELECT COUNT(*) ...) > 0 is NOT ((...) > 0). Only row 1 holds a. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its exists(). EXISTS is false over the no rows a NULL list gives, and its NOT selected row 28; away from the top exists() over a list column is guarded, NOT (CASE WHEN string_list IS NOT NULL THEN EXISTS (...) END). BigQuery stores no NULL array, and is not guarded. OpenSearch cannot tell a NULL list from an empty one, both having no values, and from v0.16.0 conversion must fail there. Before v0.16.0 the case expected NOT EXISTS (...), and NOT string_list = 'a' on OpenSearch (SPEC.md, "NULL list columns"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !string_list.exists(x, x == "a")
   env: default
@@ -434,7 +434,7 @@
 
 - id: comprehensions/exists_constant_left
   note: |-
-    exists() over a list of scalars whose predicate has the constant on the left. On OpenSearch the comparison is mirrored so that the field is on the left, string_list = 'good': 'good' = string_list runs as a script, which sees only the smallest value of the field, and selects nothing (SPEC.md, "OpenSearch", "Comprehensions"). Only row 15 holds good. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of scalars whose predicate has the constant on the left. On OpenSearch the comparison is mirrored so that the field is on the left, string_list = 'good': 'good' = string_list runs as a script, which sees only the smallest value of the field, and selects nothing (SPEC.md, "OpenSearch", "Comprehensions"). Only row 15 holds good. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     string_list.exists(x, "good" == x)
   env: default
@@ -459,7 +459,7 @@
 
 - id: comprehensions/exists_constant_left_less_than
   note: |-
-    As comprehensions/exists_constant_left, with an ordering: mirrored, 86 < s is scores > 86 on OpenSearch, and 86 < scores selects nothing (SPEC.md, "OpenSearch", "Comprehensions"). Only row 1, [90, 85], has a score over 86. Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    As comprehensions/exists_constant_left, with an ordering: mirrored, 86 < s is scores > 86 on OpenSearch, and 86 < scores selects nothing (SPEC.md, "OpenSearch", "Comprehensions"). Only row 1, [90, 85], has a score over 86. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: scores.exists(s, 86 < s)
   env: default
   sql:
@@ -530,7 +530,7 @@
 
 - id: comprehensions/exists_conditional
   note: |-
-    exists() over a list of scalars as the condition of a conditional, which is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END (SPEC.md, "Conditionals"). Only row 1 holds b. On OpenSearch exists() is a comparison of a multi-valued field, which matches a document if any value matches only as a query: inside a CASE it runs as a script, which sees one value of the field, and (CASE string_list = 'b' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1 selects nothing on 3.5.0. So it fails there (SPEC.md, "OpenSearch", "Comprehensions"). The condition of a conditional is not at the top, so the exists() over a list column is guarded, as in comprehensions/exists_negated; on row 28, whose string_list is NULL, the condition is NULL and so is the conditional. Before v0.16.0 the condition was the bare EXISTS (SPEC.md, "NULL list columns"). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of scalars as the condition of a conditional, which is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END (SPEC.md, "Conditionals"). Only row 1 holds b. On OpenSearch exists() is a comparison of a multi-valued field, which matches a document if any value matches only as a query: inside a CASE it runs as a script, which sees one value of the field, and (CASE string_list = 'b' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1 selects nothing on 3.5.0. So it fails there (SPEC.md, "OpenSearch", "Comprehensions"). The condition of a conditional is not at the top, so the exists() over a list column is guarded, as in comprehensions/exists_negated; on row 28, whose string_list is NULL, the condition is NULL and so is the conditional. Before v0.16.0 the condition was the bare EXISTS (SPEC.md, "NULL list columns"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     (string_list.exists(x, x == "b") ? 1 : 0) == 1
   env: default
@@ -556,7 +556,7 @@
 
 - id: comprehensions/exists_one_negated
   note: |-
-    ! of exists_one() over a list column. Only row 3 holds unique exactly once; row 16 holds it twice. Row 28's string_list is NULL, and CEL fails there. exists_one() is a COUNT(*) compared with 1, which is 0 over the no rows a NULL list gives; away from the top it is guarded as exists() is (SPEC.md, "NULL list columns"). BigQuery stores no NULL array. OpenSearch translates no exists_one(). Before v0.18.1 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of exists_one() over a list column. Only row 3 holds unique exactly once; row 16 holds it twice. Row 28's string_list is NULL, and CEL fails there. exists_one() is a COUNT(*) compared with 1, which is 0 over the no rows a NULL list gives; away from the top it is guarded as exists() is (SPEC.md, "NULL list columns"). BigQuery stores no NULL array. OpenSearch translates no exists_one(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !string_list.exists_one(x, x == "unique")
   env: default
