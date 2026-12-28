@@ -3008,3 +3008,84 @@
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
+
+- id: json/json_repeated_list_filter_size_zero_null
+  note: |-
+    size() of filter() of a repeated JSON column declared in the schema. product.notes is [x, y] on row 1, [] on row 2 and [x] on row 3, and NULL on the others, which is CEL's null: CEL fails on filter() of it. Rows 2 and 3 filter to the empty list. The subquery over a NULL column gives no rows, and its length 0, so the text without a guard selected rows 4 to 7 too (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.0). The size is guarded with the column, as for a list column (SPEC.md, "NULL list columns"); on BigQuery too, where UNNEST of a NULL JSON value gives no rows. Spark's filter() of a NULL array is NULL. On OpenSearch filter() fails.
+  cel: |-
+    size(product.notes.filter(n, n != "x")) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT n FROM jsonb_array_elements_text(product.notes) AS n WHERE n IS DISTINCT FROM 'x'), 1), 0) END = 0
+    mysql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(n.value) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n WHERE NOT (n.value <=> 'x'))), 0) END = 0
+    sqlite: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(n.value) FROM json_each(product.notes) AS n WHERE n.value IS NOT 'x')), 0) END = 0
+    duckdb: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT n FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n) WHERE n IS DISTINCT FROM 'x')), 0) END = 0
+    bigquery: |-
+      CASE WHEN product.notes IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT n FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n WHERE n IS DISTINCT FROM 'x')) END = 0
+    spark: |-
+      array_size(filter(from_json(product.notes, 'ARRAY<STRING>'), n -> NOT (n <=> 'x'))) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3]
+
+- id: json/json_repeated_list_map_size_zero_null
+  note: |-
+    size() of map() of a repeated JSON column that is NULL on rows 4 to 7, where CEL fails; row 2's notes are empty. Guarded as filter() is (json/json_repeated_list_filter_size_zero_null; SPEC.md, "NULL list columns"); without the guard rows 4 to 7 were selected too. Spark's transform() of a NULL array is NULL. On OpenSearch map() fails.
+  cel: |-
+    size(product.notes.map(n, n + "!")) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT n || '!' FROM jsonb_array_elements_text(product.notes) AS n), 1), 0) END = 0
+    mysql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(CONCAT(n.value, '!')) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n)), 0) END = 0
+    sqlite: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(n.value || '!') FROM json_each(product.notes) AS n)), 0) END = 0
+    duckdb: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT n || '!' FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n))), 0) END = 0
+    bigquery: |-
+      CASE WHEN product.notes IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT n || '!' FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n)) END = 0
+    spark: |-
+      array_size(transform(from_json(product.notes, 'ARRAY<STRING>'), n -> concat(n, '!'))) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2]
+
+- id: json/json_dyn_list_filter_size_zero
+  note: |-
+    size() of filter() of a list read from a JSON key. Row 5's labels are empty; rows 3 and 6 have none, and CEL fails there; row 7's labels [null, "new"] keep both elements, CEL's null != "x" being true. Without a guard the subquery over the missing list gave no rows and the size 0, and rows 3 and 6 were selected (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0). The guard tests the list as for membership away from the top (SPEC.md, "NULL list columns", "Missing keys and JSON null"). Spark's from_json of a missing key is NULL, and so is filter() of it. On OpenSearch filter() fails.
+  cel: |-
+    size(product.metadata.labels.filter(l, l != "x")) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.metadata->'labels' IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT l FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE l IS DISTINCT FROM 'x'), 1), 0) END = 0
+    mysql: |-
+      CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(l.value) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE NOT (l.value <=> 'x'))), 0) END = 0
+    sqlite: |-
+      CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(l.value) FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE l.value IS NOT 'x')), 0) END = 0
+    duckdb: |-
+      CASE WHEN (product.metadata->'labels') IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT l FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE l IS DISTINCT FROM 'x')), 0) END = 0
+    bigquery: |-
+      CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT l FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l IS DISTINCT FROM 'x')) END = 0
+    spark: |-
+      array_size(filter(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> NOT (l <=> 'x'))) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [5]

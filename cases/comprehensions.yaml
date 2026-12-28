@@ -714,3 +714,29 @@
   rows:
     dataset: people
     ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: comprehensions/filter_size_in_conditional_branch
+  note: |-
+    size() of a conditional whose true branch is filter() of a list column. Row 28's age is 20, so the branch taken is the filter() of its NULL string_list, on which CEL fails; row 29's age is NULL, and CEL fails on the condition. Row 1 takes its two tags. Every other row has an empty list in the branch it takes. The size of a conditional is the conditional of the sizes, and the filter() is guarded in its branch (SPEC.md, "NULL list columns"); without the guard row 28 was selected. On OpenSearch filter() fails.
+  cel: |-
+    size(age < 30 ? string_list.filter(x, x != "a") : tags) == 0
+  env: default
+  sql:
+    postgresql: |-
+      CASE age < 30 WHEN TRUE THEN CASE WHEN string_list IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'a'), 1), 0) END WHEN FALSE THEN CARDINALITY(tags) END = 0
+    mysql: |-
+      CASE age < 30 WHEN TRUE THEN CASE WHEN string_list IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'a'))), 0) END WHEN FALSE THEN JSON_LENGTH(tags) END = 0
+    sqlite: |-
+      CASE age < 30 WHEN TRUE THEN CASE WHEN string_list IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value IS NOT 'a')), 0) END WHEN FALSE THEN json_array_length(tags) END = 0
+    duckdb: |-
+      CASE age < 30 WHEN TRUE THEN CASE WHEN string_list IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM 'a')), 0) END WHEN FALSE THEN array_length(tags) END = 0
+    bigquery: |-
+      CASE age < 30 WHEN TRUE THEN ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'a')) WHEN FALSE THEN ARRAY_LENGTH(tags) END = 0
+    spark: |-
+      CASE age < 30 WHEN TRUE THEN array_size(filter(string_list, x -> NOT (x <=> 'a'))) WHEN FALSE THEN array_size(tags) END = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
