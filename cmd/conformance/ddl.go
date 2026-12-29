@@ -34,28 +34,28 @@ var sqlTypes = map[string]map[string]string{
 		"string": "TEXT", "int": "BIGINT", "double": "DOUBLE PRECISION", "bool": "BOOLEAN",
 		"timestamp": "TIMESTAMPTZ", "bytes": "BYTEA", "list<string>": "TEXT[]", "list<int>": "BIGINT[]",
 		"list<list<string>>": "TEXT[]", "session_timestamp": "TIMESTAMPTZ",
-		"map<string,string>": "JSONB", "map<string,int>": "JSONB", "map<string,uint>": "JSONB", "map<string,list<string>>": "JSONB",
+		"map<string,string>": "JSONB", "map<string,int>": "JSONB", "map<string,uint>": "JSONB", "map<string,list<string>>": "JSONB", "map<string,list<int>>": "JSONB", "map<string,list<double>>": "JSONB",
 		"date": "DATE", "time": "TIME", "datetime": "TIMESTAMP", "json": "JSON", "jsonb": "JSONB",
 	},
 	"mysql": {
 		"string": "VARCHAR(255) COLLATE utf8mb4_0900_as_cs", "int": "BIGINT", "double": "DOUBLE", "bool": "BOOLEAN",
 		"timestamp": "DATETIME(6)", "bytes": "VARBINARY(255)", "list<string>": "JSON", "list<int>": "JSON",
 		"list<list<string>>": "JSON", "session_timestamp": "TIMESTAMP(6) NULL",
-		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,uint>": "JSON", "map<string,list<string>>": "JSON",
+		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,uint>": "JSON", "map<string,list<string>>": "JSON", "map<string,list<int>>": "JSON", "map<string,list<double>>": "JSON",
 		"date": "DATE", "time": "TIME", "datetime": "DATETIME", "json": "JSON", "jsonb": "JSON",
 	},
 	"sqlite": {
 		"string": "TEXT", "int": "INTEGER", "double": "REAL", "bool": "INTEGER",
 		"timestamp": "TEXT", "bytes": "BLOB", "list<string>": "TEXT", "list<int>": "TEXT",
 		"list<list<string>>": "TEXT", "session_timestamp": "TEXT",
-		"map<string,string>": "TEXT", "map<string,int>": "TEXT", "map<string,uint>": "TEXT", "map<string,list<string>>": "TEXT",
+		"map<string,string>": "TEXT", "map<string,int>": "TEXT", "map<string,uint>": "TEXT", "map<string,list<string>>": "TEXT", "map<string,list<int>>": "TEXT", "map<string,list<double>>": "TEXT",
 		"date": "TEXT", "time": "TEXT", "datetime": "TEXT", "json": "TEXT", "jsonb": "TEXT",
 	},
 	"duckdb": {
 		"string": "VARCHAR", "int": "BIGINT", "double": "DOUBLE", "bool": "BOOLEAN",
 		"timestamp": "TIMESTAMPTZ", "bytes": "BLOB", "list<string>": "VARCHAR[]", "list<int>": "BIGINT[]",
 		"list<list<string>>": "VARCHAR[][]", "session_timestamp": "TIMESTAMPTZ",
-		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,uint>": "JSON", "map<string,list<string>>": "JSON",
+		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,uint>": "JSON", "map<string,list<string>>": "JSON", "map<string,list<int>>": "JSON", "map<string,list<double>>": "JSON",
 		"date": "DATE", "time": "TIME", "datetime": "TIMESTAMP", "json": "JSON", "jsonb": "JSON",
 	},
 }
@@ -267,7 +267,7 @@ func sqlValue(engine, typ string, v any) (string, error) {
 			}
 		}
 		return "CAST([" + strings.Join(parts, ", ") + "] AS " + cast + ")", nil
-	case "map<string,string>", "map<string,int>", "map<string,uint>", "map<string,list<string>>":
+	case "map<string,string>", "map<string,int>", "map<string,uint>", "map<string,list<string>>", "map<string,list<int>>", "map<string,list<double>>":
 		m, ok := v.(map[string]any)
 		if !ok {
 			return "", fmt.Errorf("want a map, got %T", v)
