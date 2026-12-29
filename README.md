@@ -66,7 +66,7 @@ cmd/conformance/       the tool that validates, formats and generates
 ## Adopting the suite in an implementation
 
 1. Copy `cases/`, `environments.yaml` and `fixtures/` into a `conformance/` directory, and record the tag in `conformance/VERSION`.
-2. Write a runner that follows [SPEC.md](SPEC.md).
+2. Write a runner that follows [SPEC.md](SPEC.md). A runner that starts its own engines takes the version of each from `CEL2SQL_CONFORMANCE_<ENGINE>_VERSION` when it is set, `CEL2SQL_CONFORMANCE_POSTGRESQL_VERSION=17` for example ([SPEC.md](SPEC.md#tested-engines)).
 3. List the cases the implementation is known to fail in `conformance/gaps.yaml`, each with a reason.
 
 The runner fails on any failure that is not listed, and on any listed case that passes. So a gap cannot appear unnoticed, and cannot linger after it is fixed.
