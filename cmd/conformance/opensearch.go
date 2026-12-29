@@ -36,7 +36,9 @@ import (
 //     JSON array of objects anywhere in it is a nested field, which the SQL
 //     plugin queries with nested(path.field, path).
 //     A JSON number is a double, as it is in CEL; a map<string,int> value is
-//     a long.
+//     a long, and a map<string,uint> value an unsigned_long.
+//   - A list of lists is a flattened multi-valued keyword, and a
+//     session_timestamp a date.
 //
 // The mapping is strict, so a document with a field the generator did not
 // map is rejected rather than mapped dynamically.
@@ -44,6 +46,7 @@ import (
 var osScalarTypes = map[string]string{
 	"string": "keyword", "int": "long", "double": "double", "bool": "boolean", "bytes": "binary",
 	"timestamp": "date", "list<string>": "keyword", "list<int>": "long",
+	"list<list<string>>": "keyword", "session_timestamp": "date",
 }
 
 var osDateFormats = map[string]string{
@@ -77,7 +80,7 @@ func (f *osField) mergeJSON(v any, number string) error {
 		return set("keyword")
 	case bool:
 		return set("boolean")
-	case int, float64:
+	case int, uint64, float64:
 		return set(number)
 	case map[string]any:
 		if f.Type != "nested" {
@@ -147,6 +150,8 @@ func osMapping(d dataset) (*osField, error) {
 		switch typ {
 		case "map<string,int>":
 			number = "long"
+		case "map<string,uint>":
+			number = "unsigned_long"
 		case "map<string,string>", "map<string,list<string>>", "json", "jsonb":
 		default:
 			return nil, fmt.Errorf("column %s: no OpenSearch type for %q", col, typ)
@@ -176,7 +181,7 @@ func osValue(typ string, v any) (any, error) {
 			return nil, err
 		}
 		return base64.StdEncoding.EncodeToString(b), nil
-	case "timestamp":
+	case "timestamp", "session_timestamp":
 		s, ok := v.(string)
 		if !ok {
 			return nil, fmt.Errorf("want an RFC 3339 string, got %T", v)
