@@ -148,11 +148,11 @@ func osMapping(d dataset) (*osField, error) {
 		}
 		number := "double"
 		switch typ {
-		case "map<string,int>":
+		case "map<string,int>", "map<string,list<int>>":
 			number = "long"
 		case "map<string,uint>":
 			number = "unsigned_long"
-		case "map<string,string>", "map<string,list<string>>", "json", "jsonb":
+		case "map<string,string>", "map<string,list<string>>", "map<string,list<double>>", "json", "jsonb":
 		default:
 			return nil, fmt.Errorf("column %s: no OpenSearch type for %q", col, typ)
 		}
