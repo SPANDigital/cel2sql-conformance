@@ -138,9 +138,9 @@ var (
 	engines     = []string{"postgresql", "mysql", "sqlite", "duckdb"}
 	columnTypes = map[string]bool{
 		"string": true, "int": true, "double": true, "bool": true, "timestamp": true, "bytes": true,
-		"list<string>": true, "list<int>": true,
-		"map<string,string>": true, "map<string,int>": true, "map<string,list<string>>": true,
-		"date": true, "time": true, "datetime": true, "json": true, "jsonb": true,
+		"list<string>": true, "list<int>": true, "list<list<string>>": true,
+		"map<string,string>": true, "map<string,int>": true, "map<string,uint>": true, "map<string,list<string>>": true,
+		"session_timestamp": true, "date": true, "time": true, "datetime": true, "json": true, "jsonb": true,
 	}
 )
 

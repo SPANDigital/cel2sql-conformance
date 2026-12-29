@@ -17,6 +17,12 @@ import (
 // 1, and dates and times are text in the form its date and time functions
 // return.
 //
+// A list<list<string>> is a two-dimensional TEXT[] on PostgreSQL, whose inner
+// lists must all have one length, and a VARCHAR[][] on DuckDB. A
+// session_timestamp is an instant like a timestamp, stored on MySQL in the
+// TIMESTAMP type, which MySQL converts to and from the session time zone. A
+// map<string,uint> is JSON whose numbers may exceed 2^63.
+//
 // json and jsonb hold any JSON value. They differ only on PostgreSQL, which
 // has both types and different operators for each.
 //
@@ -27,25 +33,29 @@ var sqlTypes = map[string]map[string]string{
 	"postgresql": {
 		"string": "TEXT", "int": "BIGINT", "double": "DOUBLE PRECISION", "bool": "BOOLEAN",
 		"timestamp": "TIMESTAMPTZ", "bytes": "BYTEA", "list<string>": "TEXT[]", "list<int>": "BIGINT[]",
-		"map<string,string>": "JSONB", "map<string,int>": "JSONB", "map<string,list<string>>": "JSONB",
+		"list<list<string>>": "TEXT[]", "session_timestamp": "TIMESTAMPTZ",
+		"map<string,string>": "JSONB", "map<string,int>": "JSONB", "map<string,uint>": "JSONB", "map<string,list<string>>": "JSONB",
 		"date": "DATE", "time": "TIME", "datetime": "TIMESTAMP", "json": "JSON", "jsonb": "JSONB",
 	},
 	"mysql": {
 		"string": "VARCHAR(255) COLLATE utf8mb4_0900_as_cs", "int": "BIGINT", "double": "DOUBLE", "bool": "BOOLEAN",
 		"timestamp": "DATETIME(6)", "bytes": "VARBINARY(255)", "list<string>": "JSON", "list<int>": "JSON",
-		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,list<string>>": "JSON",
+		"list<list<string>>": "JSON", "session_timestamp": "TIMESTAMP(6) NULL",
+		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,uint>": "JSON", "map<string,list<string>>": "JSON",
 		"date": "DATE", "time": "TIME", "datetime": "DATETIME", "json": "JSON", "jsonb": "JSON",
 	},
 	"sqlite": {
 		"string": "TEXT", "int": "INTEGER", "double": "REAL", "bool": "INTEGER",
 		"timestamp": "TEXT", "bytes": "BLOB", "list<string>": "TEXT", "list<int>": "TEXT",
-		"map<string,string>": "TEXT", "map<string,int>": "TEXT", "map<string,list<string>>": "TEXT",
+		"list<list<string>>": "TEXT", "session_timestamp": "TEXT",
+		"map<string,string>": "TEXT", "map<string,int>": "TEXT", "map<string,uint>": "TEXT", "map<string,list<string>>": "TEXT",
 		"date": "TEXT", "time": "TEXT", "datetime": "TEXT", "json": "TEXT", "jsonb": "TEXT",
 	},
 	"duckdb": {
 		"string": "VARCHAR", "int": "BIGINT", "double": "DOUBLE", "bool": "BOOLEAN",
 		"timestamp": "TIMESTAMPTZ", "bytes": "BLOB", "list<string>": "VARCHAR[]", "list<int>": "BIGINT[]",
-		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,list<string>>": "JSON",
+		"list<list<string>>": "VARCHAR[][]", "session_timestamp": "TIMESTAMPTZ",
+		"map<string,string>": "JSON", "map<string,int>": "JSON", "map<string,uint>": "JSON", "map<string,list<string>>": "JSON",
 		"date": "DATE", "time": "TIME", "datetime": "TIMESTAMP", "json": "JSON", "jsonb": "JSON",
 	},
 }
@@ -183,7 +193,7 @@ func sqlValue(engine, typ string, v any) (string, error) {
 			return "0", nil
 		}
 		return strings.ToUpper(fmt.Sprint(b)), nil
-	case "timestamp":
+	case "timestamp", "session_timestamp":
 		s, ok := v.(string)
 		if !ok {
 			return "", fmt.Errorf("want an RFC 3339 string, got %T", v)
@@ -224,7 +234,7 @@ func sqlValue(engine, typ string, v any) (string, error) {
 			return "", fmt.Errorf("want bytes as lower-case hexadecimal, two digits per byte, got %q", s)
 		}
 		return bytesLiteral(engine, b), nil
-	case "list<string>", "list<int>":
+	case "list<string>", "list<int>", "list<list<string>>":
 		items, ok := v.([]any)
 		if !ok {
 			return "", fmt.Errorf("want a list, got %T", v)
@@ -243,10 +253,21 @@ func sqlValue(engine, typ string, v any) (string, error) {
 		}
 		cast := sqlTypes[engine][typ]
 		if engine == "postgresql" {
+			// A list of lists is a two-dimensional array, whose rows must
+			// all have the same length: the inner lists are written as
+			// ARRAY[...] without a cast of their own.
+			for i := range parts {
+				parts[i] = strings.TrimSuffix(parts[i], "::TEXT[]")
+			}
 			return "ARRAY[" + strings.Join(parts, ", ") + "]::" + cast, nil
 		}
+		if strings.HasPrefix(elem, "list<") {
+			for i := range parts {
+				parts[i] = strings.TrimSuffix(strings.TrimPrefix(parts[i], "CAST("), " AS VARCHAR[])")
+			}
+		}
 		return "CAST([" + strings.Join(parts, ", ") + "] AS " + cast + ")", nil
-	case "map<string,string>", "map<string,int>", "map<string,list<string>>":
+	case "map<string,string>", "map<string,int>", "map<string,uint>", "map<string,list<string>>":
 		m, ok := v.(map[string]any)
 		if !ok {
 			return "", fmt.Errorf("want a map, got %T", v)
