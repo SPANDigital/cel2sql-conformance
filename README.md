@@ -43,6 +43,24 @@ With one suite, a bug or a feature is written down once. Every implementation is
 
 Every case that can be run has `rows`. The few that cannot say why in `unexecuted`, and `conformance validate` refuses a case with neither.
 
+A case names its environment in `env`: an entry of `environments.yaml` that declares the CEL variables and the table behind them.
+
+```yaml
+aliased:
+  dataset: people
+  variables:
+    nick: string
+    alt: string
+    labels: dyn
+  column_aliases:
+    nick: name
+    alt: name_1
+```
+
+- `variables` are declared to the CEL type checker. A runner also names each `map` and `dyn` variable to its port's JSON-variables option.
+- `dataset` is the table in `fixtures/datasets.yaml` that the rows checks run against.
+- `column_aliases`, optional, maps a variable to the SQL name of its column. A runner passes it to its port's column-aliases option: `WithColumnAliases` in Go and .NET, `withColumnAliases` in Java, `column_aliases` in Python, `column_alias` in Rust. Here `nick == "Alice"` is `name = 'Alice'`.
+
 Text alone is not enough: the injection bug produced exactly the text its tests expected. Results alone are not enough either: they cannot cover BigQuery or Spark, and they let implementations drift apart in what they emit.
 
 [SPEC.md](SPEC.md) defines every field and what a runner must do.

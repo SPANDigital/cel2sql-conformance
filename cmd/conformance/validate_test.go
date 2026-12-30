@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestCheckCase(t *testing.T) {
 		name string
 		env  environment
 		src  string
-		want string // a fragment of the one problem expected; empty for none
+		want string // a fragment of the first problem expected; empty for none
 	}{
 		{"rows on every engine listed", withDataset, `
 id: g/a
@@ -240,5 +241,38 @@ func TestSelfcheckSkipsUnexecutedAndExcepted(t *testing.T) {
 		if engine == "sqlite" && strings.Contains(expected, "strings/starts_with=") {
 			t.Errorf("sqlite: strings/starts_with is excepted and must not be run")
 		}
+	}
+}
+
+func TestValidateColumnAliases(t *testing.T) {
+	vars := map[string]string{"nick": "string", "alt": "string", "name": "string", "row": "object<product>"}
+	tests := []struct {
+		name    string
+		aliases map[string]string
+		want    string // a fragment of the one problem expected; empty for none
+	}{
+		{"none", nil, ""},
+		{"a plain alias", map[string]string{"nick": "usr_name"}, ""},
+		{"not a variable", map[string]string{"ghost": "x"}, "not a variable"},
+		{"a row", map[string]string{"row": "x"}, "row-typed"},
+		{"not a plain name", map[string]string{"nick": "usr name"}, "not a plain SQL name"},
+		{"its own name", map[string]string{"nick": "nick"}, "its own name"},
+		{"another variable's name", map[string]string{"nick": "Name"}, "the column of \"name\" too"},
+		{"two aliases on one column", map[string]string{"nick": "c", "alt": "C"}, "the column of"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var problems []string
+			report := func(format string, args ...any) {
+				problems = append(problems, fmt.Sprintf(format, args...))
+			}
+			validateColumnAliases("e", environment{Variables: vars, ColumnAliases: tt.aliases}, report)
+			switch {
+			case tt.want == "" && len(problems) > 0:
+				t.Errorf("want no problem, got %q", problems)
+			case tt.want != "" && (len(problems) == 0 || !strings.Contains(problems[0], tt.want)):
+				t.Errorf("want one problem containing %q, got %q", tt.want, problems)
+			}
+		})
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -190,6 +191,17 @@ type environment struct {
 	Variables map[string]string        `yaml:"variables"`
 	Functions []string                 `yaml:"functions"`
 	Schemas   map[string][]schemaField `yaml:"schemas"`
+	// ColumnAliases maps a variable's CEL name to the SQL name of its
+	// column, which a runner passes to the port's column-aliases option.
+	ColumnAliases map[string]string `yaml:"column_aliases"`
+}
+
+// column is the SQL name of the column behind variable v: its alias, or v.
+func (e environment) column(v string) string {
+	if c, ok := e.ColumnAliases[v]; ok {
+		return c
+	}
+	return v
 }
 
 type schemaField struct {
@@ -227,6 +239,44 @@ func loadDatasets(root string) (map[string]dataset, error) {
 }
 
 // --- validate ---------------------------------------------------------------
+
+// plainName is the form of a column alias: a SQL name that needs no quoting
+// on any dialect.
+var plainName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validateColumnAliases checks an environment's column_aliases: each names a
+// declared variable that is not a row, and maps it to a plain name that is
+// not the CEL name of another variable and is no other variable's column.
+func validateColumnAliases(name string, env environment, report func(string, ...any)) {
+	columns := map[string][]string{}
+	for v := range env.Variables {
+		c := strings.ToLower(env.column(v))
+		columns[c] = append(columns[c], v)
+	}
+	keys := make([]string, 0, len(env.ColumnAliases))
+	for v := range env.ColumnAliases {
+		keys = append(keys, v)
+	}
+	sort.Strings(keys)
+	for _, v := range keys {
+		c := env.ColumnAliases[v]
+		typ, declared := env.Variables[v]
+		switch {
+		case !declared:
+			report("environments.yaml: %s: column_aliases names %q, which is not a variable of the environment", name, v)
+		case strings.HasPrefix(typ, "object<"):
+			report("environments.yaml: %s: column_aliases names %q, a row-typed variable, which has no column of its own", name, v)
+		case !plainName.MatchString(c):
+			report("environments.yaml: %s: the column alias %q of %q is not a plain SQL name", name, c, v)
+		case c == v:
+			report("environments.yaml: %s: the column alias of %q is its own name", name, v)
+		case len(columns[strings.ToLower(c)]) > 1:
+			others := slices.DeleteFunc(slices.Clone(columns[strings.ToLower(c)]), func(o string) bool { return o == v })
+			slices.Sort(others)
+			report("environments.yaml: %s: the column alias %q of %q is, ignoring case, the column of %q too", name, c, v, strings.Join(others, ", "))
+		}
+	}
+}
 
 func validate(root string) []string {
 	var problems []string
@@ -271,6 +321,7 @@ func validate(root string) []string {
 		}
 	}
 	for name, env := range envs {
+		validateColumnAliases(name, env, report)
 		if env.Dataset == "" {
 			continue
 		}
@@ -294,7 +345,11 @@ func validate(root string) []string {
 				}
 				continue
 			}
-			if _, ok := types[v]; !ok {
+			if c := env.column(v); c != v {
+				if _, ok := types[c]; !ok {
+					report("environments.yaml: %s: variable %q has the column alias %q, which is not a column of dataset %q", name, v, c, env.Dataset)
+				}
+			} else if _, ok := types[v]; !ok {
 				report("environments.yaml: %s: variable %q has no column in dataset %q", name, v, env.Dataset)
 			}
 		}
