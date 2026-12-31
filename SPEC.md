@@ -1360,7 +1360,7 @@ A **field name** is the SQL name of a variable's column, after column aliases ([
 
 A key of a JSON value is not a field name: it is written inside a string or a path, and these rules do not cover it. Names a port generates (`_t`, `__result__`, `x_1`) are none of the words.
 
-Each list comes from the engine's own documentation of its reserved words, at the versions the suite tests ([Tested engines](#tested-engines)). Each was checked on the engines. On PostgreSQL, MySQL and DuckDB, every listed word fails, on at least one tested version, as the alias of the suite's SQL for `exists()` or as a column in a `WHERE`, and no word off the list fails. On OpenSearch the same holds for a field. SQLite and Spark accept more than their lists, as their sections say. A list changes only in a minor version of the suite.
+Each list comes from the engine's own documentation of its reserved words, at the versions the suite tests ([Tested engines](#tested-engines)), except SQLite's and OpenSearch's, which document none and are derived from the engine, as their sections say. Each was checked on the engines. On PostgreSQL, MySQL and DuckDB, every listed word fails, on at least one tested version, as the alias of the suite's SQL for `exists()` or as a column in a `WHERE`, and no word off the list fails. On OpenSearch the same holds for a field. On SQLite the list is the set the engine refuses, so the same holds there by construction. Spark accepts more than its list, as its section says. A list changes only in a minor version of the suite.
 
 The cases pin a few words on which the libraries disagreed (the notes give each library's refusals):
 
@@ -1425,20 +1425,14 @@ virtual when where while window with write xor year_month zerofill
 
 ### SQLite
 
-Every keyword of "SQLite Keywords": the words `sqlite3_keyword_name()` gives on 3.51.0. SQLite marks none as reserved, and takes many of them as names where its parser can tell: only 63 fail as the alias or the column of the suite's SQL on 3.51.0. The list is the documented one, so that a port need not follow the parser's fallbacks. 147 words.
+The keywords SQLite itself refuses as a bare name. SQLite documents 147 keywords ("SQLite Keywords", the words `sqlite3_keyword_name()` gives) and marks none as reserved; its parser takes most of them as names where it can tell. The list is derived from the engine: on SQLite 3.51.0, each documented keyword was tried as a table alias, `EXISTS (SELECT 1 FROM json_each(json_array('a', 'b')) AS w WHERE w.value = 'b')`, and as a column, `SELECT id FROM t WHERE w = 'b'` on a table with a column named `w`, and the list holds those that fail in either form. 59 fail in both; `current_date`, `current_time`, `current_timestamp` and `null` fail as an alias only, and are refused as a column too, where they would be read as the value and not the column. The 84 other keywords, such as `key`, `action`, `replace` and `plan`, must be accepted. 63 words.
 
 ```text
-abort action add after all alter always analyze and as asc attach autoincrement before begin between
-by cascade case cast check collate column commit conflict constraint create cross current
-current_date current_time current_timestamp database default deferrable deferred delete desc detach
-distinct do drop each else end escape except exclude exclusive exists explain fail filter first
-following for foreign from full generated glob group groups having if ignore immediate in index
-indexed initially inner insert instead intersect into is isnull join key last left like limit match
-materialized natural no not nothing notnull null nulls of offset on or order others outer over
-partition plan pragma preceding primary query raise range recursive references regexp reindex
-release rename replace restrict returning right rollback row rows savepoint select set table temp
-temporary then ties to transaction trigger unbounded union unique update using vacuum values view
-virtual when where window with without
+add all alter and as autoincrement between case cast check collate commit constraint create
+current_date current_time current_timestamp default deferrable delete distinct drop else escape
+except exists foreign from group having in index insert intersect into is isnull join limit not
+nothing notnull null on or order primary raise references returning select set table then to
+transaction union unique update using values when where
 ```
 
 ### DuckDB
