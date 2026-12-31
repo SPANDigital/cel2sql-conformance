@@ -109,7 +109,7 @@ On each dialect in `error.dialects`, conversion must fail. If the case has both 
 | `compile-error` | The expression is rejected by the CEL type checker, before conversion. |
 | `unsupported-expression` | The expression is valid CEL that cel2sql does not translate. |
 | `unsupported-dialect-feature` | cel2sql translates it, but not for this dialect. |
-| `invalid-field-name` | An identifier is not a plain name, is a reserved word, or is longer than the dialect allows. |
+| `invalid-field-name` | An identifier is not a plain name, is a reserved word of the dialect ([Reserved words](#reserved-words)), or is longer than the dialect allows. |
 | `invalid-arguments` | A function was called with arguments cel2sql does not accept. |
 | `invalid-regex` | A regular expression is malformed or refused as unsafe. |
 | `invalid-duration` | A duration literal cannot be parsed or represented. |
@@ -184,6 +184,8 @@ Types are written as `string`, `int`, `uint`, `double`, `bool`, `bytes`, `timest
 **Variable names.** On PostgreSQL an iteration variable collides with any variable of the environment, used in the expression or not ([JSON lists](#json-lists)), so a port whose converter is not given the CEL environment learns the names from an option (`WithVariables` in Go). The runner names every variable of the environment to it, as part of building the environment. Where a caller passes no names, a port counts as taken only the names the expression itself uses, its variables and its iteration variables, and not every field of the schemas it was given, so that the SQL depends only on the expression and the schemas it reads. No case pins that, since a runner always passes the names. Before v0.25.0 the suite did not say what a port does without them.
 
 **Column aliases.** `column_aliases` maps the CEL name of a variable to the SQL name of the column behind it: in the `aliased` environment `nick` is the column `name` and `alt` the column `name_1`. The runner passes the map, as it stands, to the port's column-aliases option (`WithColumnAliases` in Go, `withColumnAliases` in Java, `WithColumnAliases` in .NET, `column_aliases` in Python, `column_alias` once for each entry in Rust), as part of building the environment. The variables are still declared to the type checker, and named to the variable-names and JSON-variables options, by their CEL names. The SQL writes the column name, `nick == "Alice"` is `name = 'Alice'` (`basic/column_aliases`), and an iteration variable is compared with the column name ([JSON lists](#json-lists), "Column names"). A port without a type checker builds its schema from the dataset as before, whose columns have their SQL names. Each key is a variable of the environment that is not a row, and each value a plain name (letters, digits and `_`, not starting with a digit) that is a column of the dataset and, ignoring ASCII case, the column of no other variable; `conformance validate` checks this. A runner whose port has no column-aliases option fails the cases of the environment, and lists them in `gaps.yaml`. Before v0.28.0 no environment had column aliases.
+
+**The `keywords` environment.** Its variables, `hour` and `score`, are columns of `people` whose names are words that libraries refused as field names, for the cases of [Reserved words](#reserved-words). It is built as `default` is, from its variables alone. Before v0.30.0 it did not exist.
 
 **The strings extension.** A port with a CEL environment enables the CEL strings extension for a case that requires `strings-ext` or `format`, and not otherwise. A port with no environment to build has nothing to enable, and the rule does not apply to it.
 
@@ -1017,7 +1019,9 @@ The forms used for a list that is not empty fail or mislead on an empty one. Pos
 
 A JSON value that may be missing, tested against an empty list away from the top of the condition, is not the constant: see [Missing keys and JSON null](#missing-keys-and-json-null). That holds for a field of the iteration variable of a comprehension too, whose predicate is not at the top under `TRUE IN (...)`: `!product.items.exists(i, i.qty in [])` is `NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CASE WHEN jsonb_typeof(i->'qty') = 'null' THEN FALSE ELSE CASE WHEN i->>'qty' IS NOT NULL THEN FALSE END END FROM jsonb_array_elements(product.items) AS i) END)`, the list guard, the JSON null test of a `dyn` value and then the guard of the value (`json/json_array_objects_field_in_empty_list_negated`). The constant cannot be written before the iteration variable is known: `FALSE` made `exists()` false on an item with no `qty`.
 
-The cases do not cover `all()` or `exists_one()` over an empty list, which are true and false.
+`all()` over an empty literal list is true whatever the predicate, and is written as the literal `true` is: `TRUE`, and `1 = 1` on OpenSearch. `exists_one()` over one is false, written as `exists()` over one is. `size()` of `map()` or `filter()` of one is `0`, as `size([])` is ([NULL list columns](#null-list-columns)): `size([].map(x, x + "!")) == 0` is `0 = 0`, on every dialect.
+
+**Names come first.** The constant is written only after the comprehension's iteration variables have passed the rules for a name: the dialect's limit for an alias, the characters of a plain name, and its list of [Reserved words](#reserved-words) ([Limits](#limits), "Identifier length"). So `[].exists(user, true)` fails with `invalid-field-name` on PostgreSQL and Spark, where `user` is reserved, as `[1, 2].exists(user, true)` does, though its SQL would hold no name: whether an expression converts does not depend on whether its list is empty. The cases are `comprehensions/empty_list_exists_reserved_loop_variable`, `comprehensions/empty_list_all_reserved_loop_variable` and `comprehensions/empty_list_map_reserved_loop_variable` (`user`, PostgreSQL and Spark), and `comprehensions/empty_list_exists_one_loop_variable_past_postgresql_limit` and `comprehensions/empty_list_filter_loop_variable_past_postgresql_limit` (64 characters, PostgreSQL); each converts on the other dialects, to the constant. Before v0.30.0 no case covered `all()` or `exists_one()` over an empty list, or a name that fails over one, and libraries often wrote the constant before they checked the name: three of the five converted `[].exists(user, true)` and `[].all(user, false)` on PostgreSQL and Spark, though every library's lists held `user` there. One library wrote `size()` of `map()` or `filter()` of an empty list as a subquery over a typed empty array.
 
 ## Rewriting regular expressions
 
@@ -1267,7 +1271,7 @@ Before v0.19.0 every comprehension on Spark was a subquery over `EXPLODE`: `EXIS
 
 A port may let its caller change these limits; the cases use the defaults. Before v0.23.0 the limits other than for comprehensions were each library's own, and no case covered them.
 
-**Identifier length.** An iteration variable is written as a table alias (`AS x`), a column alias of a derived table (`_t(x)`) or a lambda variable (`x -> ...`), never as a column of a table. So the limit on its length, and on a name generated for it, is the dialect's limit for an alias: 63 bytes on PostgreSQL (NAMEDATALEN - 1), 256 characters on MySQL (MySQL Reference Manual, Identifier Length Limits), 300 on BigQuery, and none on SQLite, DuckDB and Spark ([JSON lists](#json-lists), "Two names that differ only in case, both read"). MySQL's limit of 64 characters for a column or a table does not apply to it: `string_list.exists(x, x == "b")` with an `x` of 100 characters converts on MySQL and selects row 1 (8.0 and 8.4; `comprehensions/loop_variable_past_mysql_column_limit`), and so does the renamed element of `json/loop_variable_case_past_spark_128`, of 152 characters, past 128, which a library took for the limit on Spark, where it is kept whole too (3.5.3 and 4.3.0). An iteration variable whose CEL name is itself past the dialect's limit fails with `invalid-field-name`: on PostgreSQL in those two cases, since PostgreSQL would truncate the name with a notice, and two names alike in their first 63 bytes would become one. A name generated for it has its base truncated instead, as above. The CEL name is checked where the comprehension binds it, against that limit and the rules for a field name (a plain name that is not a reserved word of the dialect), whether or not the body reads it and whether or not the dialect's SQL writes it, so that whether an expression converts never depends on how its body is written. `[1, 2].exists(x, true)` with an `x` of 64 characters fails on PostgreSQL though the predicate never reads `x` (`comprehensions/unread_loop_variable_past_postgresql_limit`; with `map()`, `comprehensions/unread_loop_variable_past_postgresql_limit_map`). With `x` named `user`, a reserved word on PostgreSQL and Spark, it fails on both (`comprehensions/unread_loop_variable_reserved_keyword`; with `all()`, `comprehensions/unread_loop_variable_reserved_keyword_all`), and named `month`, a reserved word on Spark and OpenSearch, it fails on OpenSearch, whose SQL for it, `(1 = 1 OR 1 = 1)`, holds no name (`comprehensions/unread_loop_variable_reserved_on_opensearch`). The limits are pinned at their edges, with a loop variable the predicate reads: 63 characters convert on PostgreSQL and 64 fail (`comprehensions/loop_variable_at_postgresql_limit`, `comprehensions/loop_variable_past_postgresql_limit`), 256 convert on MySQL and 257 fail (`comprehensions/loop_variable_at_mysql_alias_limit`, `comprehensions/loop_variable_past_mysql_alias_limit`), and 300 convert on BigQuery and 301 fail (`comprehensions/loop_variable_at_bigquery_alias_limit`, `comprehensions/loop_variable_past_bigquery_alias_limit`). MySQL 8.0 and 8.4 run a table alias past 256 characters without an error or a warning; the limit is the one MySQL documents, and the suite keeps it. A field or a column keeps the checks a port makes of its name, among them 64 characters on MySQL: the limit for an alias is for the names a port invents or takes from an iteration variable. Before v0.28.0 the suite did not say which limit an iteration variable meets, and a library refused one past 64 characters on MySQL, the limit for a column, and took 128 characters for the limit on Spark. Before v0.29.0 the suite did not say whether a loop variable that the body never reads is checked; two libraries did not check one against their lists of reserved words, and another did not check one on OpenSearch, whose SQL did not write it.
+**Identifier length.** An iteration variable is written as a table alias (`AS x`), a column alias of a derived table (`_t(x)`) or a lambda variable (`x -> ...`), never as a column of a table. So the limit on its length, and on a name generated for it, is the dialect's limit for an alias: 63 bytes on PostgreSQL (NAMEDATALEN - 1), 256 characters on MySQL (MySQL Reference Manual, Identifier Length Limits), 300 on BigQuery, and none on SQLite, DuckDB and Spark ([JSON lists](#json-lists), "Two names that differ only in case, both read"). MySQL's limit of 64 characters for a column or a table does not apply to it: `string_list.exists(x, x == "b")` with an `x` of 100 characters converts on MySQL and selects row 1 (8.0 and 8.4; `comprehensions/loop_variable_past_mysql_column_limit`), and so does the renamed element of `json/loop_variable_case_past_spark_128`, of 152 characters, past 128, which a library took for the limit on Spark, where it is kept whole too (3.5.3 and 4.3.0). An iteration variable whose CEL name is itself past the dialect's limit fails with `invalid-field-name`: on PostgreSQL in those two cases, since PostgreSQL would truncate the name with a notice, and two names alike in their first 63 bytes would become one. A name generated for it has its base truncated instead, as above. The CEL name is checked where the comprehension binds it, against that limit and the rules for a field name (a plain name that is not a reserved word of the dialect), whether or not the body reads it and whether or not the dialect's SQL writes it, so that whether an expression converts never depends on how its body is written. `[1, 2].exists(x, true)` with an `x` of 64 characters fails on PostgreSQL though the predicate never reads `x` (`comprehensions/unread_loop_variable_past_postgresql_limit`; with `map()`, `comprehensions/unread_loop_variable_past_postgresql_limit_map`). With `x` named `user`, a reserved word on PostgreSQL and Spark, it fails on both (`comprehensions/unread_loop_variable_reserved_keyword`; with `all()`, `comprehensions/unread_loop_variable_reserved_keyword_all`). Named `score`, a reserved word on OpenSearch alone, a loop variable fails there though OpenSearch's SQL for `exists()` over a list of scalars, `string_list = 'b'`, holds no name (`comprehensions/reserved_word_score_loop_variable`). Named `month`, which is on no dialect's list, it converts on every dialect (`comprehensions/unread_loop_variable_reserved_on_opensearch`, whose expectation v0.30.0 corrected: before, it failed on Spark and OpenSearch, whose lists in the libraries held `month`). The limits are pinned at their edges, with a loop variable the predicate reads: 63 characters convert on PostgreSQL and 64 fail (`comprehensions/loop_variable_at_postgresql_limit`, `comprehensions/loop_variable_past_postgresql_limit`), 256 convert on MySQL and 257 fail (`comprehensions/loop_variable_at_mysql_alias_limit`, `comprehensions/loop_variable_past_mysql_alias_limit`), and 300 convert on BigQuery and 301 fail (`comprehensions/loop_variable_at_bigquery_alias_limit`, `comprehensions/loop_variable_past_bigquery_alias_limit`). MySQL 8.0 and 8.4 run a table alias past 256 characters without an error or a warning; the limit is the one MySQL documents, and the suite keeps it. A field or a column keeps the checks a port makes of its name, among them 64 characters on MySQL: the limit for an alias is for the names a port invents or takes from an iteration variable. Before v0.28.0 the suite did not say which limit an iteration variable meets, and a library refused one past 64 characters on MySQL, the limit for a column, and took 128 characters for the limit on Spark. Before v0.29.0 the suite did not say whether a loop variable that the body never reads is checked; two libraries did not check one against their lists of reserved words, and another did not check one on OpenSearch, whose SQL did not write it. The check comes before an empty literal list is folded to a constant: `[].exists(user, true)` fails where `[1].exists(user, true)` does ([Empty lists](#empty-lists)). Before v0.30.0 the suite did not say whether a name is checked over an empty list. The reserved words are those of [Reserved words](#reserved-words); before v0.30.0 the suite named no list, and each library kept its own.
 
 **Comprehensions.** By default a port converts at most three comprehensions nested inside each other. Each level is a correlated subquery. With four or more, conversion must fail with `limit-exceeded` on every dialect (`comprehensions/nesting_at_limit`, `comprehensions/nesting_over_limit`). OpenSearch translates no comprehension inside another (see [Comprehensions](#comprehensions)), so there either failure may come first, and `comprehensions/nesting_over_limit` does not assert it. A port may let its caller change the limit; the cases use the default.
 
@@ -1349,3 +1353,152 @@ A port records what it has copied in `conformance/VERSION`: a release tag, or a 
 A runner ignores fields it does not know, so that a suite one minor version newer than the runner can still be read.
 
 A case's expected output changes only when the old expectation was wrong. A change in what cel2sql should produce is a new case with a new id.
+
+## Reserved words
+
+A **field name** is the SQL name of a variable's column, after column aliases ([Environments](#environments)), or the name of a field of a row-typed variable. An **iteration variable** is the CEL name a comprehension binds, checked where it is bound ([Limits](#limits), "Identifier length"). cel2sql writes both bare, never quoted, so quoting cannot rescue a reserved word. A field name or an iteration variable that is on its dialect's list below, ignoring ASCII case, fails with `invalid-field-name` on that dialect. A word that is not on the list must be accepted, unless another rule refuses it: the characters of a plain name, or a limit on length. A port must not refuse a word because it is on another dialect's list, or on a list of its own.
+
+A key of a JSON value is not a field name: it is written inside a string or a path, and these rules do not cover it. Names a port generates (`_t`, `__result__`, `x_1`) are none of the words.
+
+Each list comes from the engine's own documentation of its reserved words, at the versions the suite tests ([Tested engines](#tested-engines)), except SQLite's and OpenSearch's, which document none and are derived from the engine, as their sections say. Each was checked on the engines. On PostgreSQL, MySQL and DuckDB, every listed word fails, on at least one tested version, as the alias of the suite's SQL for `exists()` or as a column in a `WHERE`, and no word off the list fails. On OpenSearch the same holds for a field. On SQLite the list is the set the engine refuses, so the same holds there by construction. Spark accepts more than its list, as its section says. A list changes only in a minor version of the suite.
+
+The cases pin a few words on which the libraries disagreed (the notes give each library's refusals):
+
+| Word | On the list of | Cases |
+|---|---|---|
+| `system_user` | PostgreSQL | `comprehensions/reserved_word_system_user_loop_variable` |
+| `qualify` | MySQL, DuckDB, BigQuery | `comprehensions/reserved_word_qualify_loop_variable` |
+| `lateral` | PostgreSQL, MySQL, DuckDB, BigQuery, Spark | `comprehensions/reserved_word_lateral_loop_variable` |
+| `update` | MySQL, SQLite | `comprehensions/reserved_word_update_loop_variable` |
+| `score` | OpenSearch | `comprehensions/reserved_word_score_loop_variable`, `basic/field_named_score` |
+| `hour` | none | `comprehensions/reserved_word_hour_loop_variable`, `basic/field_named_hour` |
+| `month` | none | `comprehensions/unread_loop_variable_reserved_on_opensearch` |
+| `user` | PostgreSQL, Spark | `comprehensions/unread_loop_variable_reserved_keyword` and others |
+
+The fields are columns of `people` in the `keywords` environment. A word on PostgreSQL's, MySQL's, SQLite's or DuckDB's list cannot be a column of the fixtures, whose SQL writes names bare too, so those words are pinned as loop variables.
+
+Before v0.30.0 the suite named no list. Each library kept its own, and the lists differed from each other and from the engines. Among other things, every library let `system_user` and `lateral` through on PostgreSQL and `score` on OpenSearch, and refused `month`, `hour` and `year` on Spark and OpenSearch, where the engines read them as names.
+
+### PostgreSQL
+
+The words marked *reserved* or *reserved (can be function or type)* in the PostgreSQL column of the manual's Appendix C, "SQL Key Words": those whose `catcode` in `pg_get_keywords()` is `R` or `T`, the same on 16 and 17. PostgreSQL takes neither kind as a table alias or a bare column. The columns of the appendix for the SQL standards do not count. 101 words.
+
+```text
+all analyse analyze and any array as asc asymmetric authorization binary both case cast check
+collate collation column concurrently constraint create cross current_catalog current_date
+current_role current_schema current_time current_timestamp current_user default deferrable desc
+distinct do else end except false fetch for foreign freeze from full grant group having ilike in
+initially inner intersect into is isnull join lateral leading left like limit localtime
+localtimestamp natural not notnull null offset on only or order outer overlaps placing primary
+references returning right select session_user similar some symmetric system_user table tablesample
+then to trailing true union unique user using variadic verbose when where window with
+```
+
+### MySQL
+
+The words marked (R) in the MySQL 8.4 Reference Manual, "Keywords and Reserved Words", which are those with `RESERVED = 1` in `INFORMATION_SCHEMA.KEYWORDS` on 8.4, and the two more that 8.0 reserves, `master_bind` and `master_ssl_verify_server_cert`. 8.4 reserves `qualify` and `tablesample`, which 8.0 takes as names. The list is the union, so that a name it lets through runs on both. 264 words.
+
+```text
+accessible add all alter analyze and as asc asensitive before between bigint binary blob both by
+call cascade case change char character check collate column condition constraint continue convert
+create cross cube cume_dist current_date current_time current_timestamp current_user cursor database
+databases day_hour day_microsecond day_minute day_second dec decimal declare default delayed delete
+dense_rank desc describe deterministic distinct distinctrow div double drop dual each else elseif
+empty enclosed escaped except exists exit explain false fetch first_value float float4 float8 for
+force foreign from fulltext function generated get grant group grouping groups having high_priority
+hour_microsecond hour_minute hour_second if ignore in index infile inner inout insensitive insert
+int int1 int2 int3 int4 int8 integer intersect interval into io_after_gtids io_before_gtids is
+iterate join json_table key keys kill lag last_value lateral lead leading leave left like limit
+linear lines load localtime localtimestamp lock long longblob longtext loop low_priority master_bind
+master_ssl_verify_server_cert match maxvalue mediumblob mediumint mediumtext middleint
+minute_microsecond minute_second mod modifies natural no_write_to_binlog not nth_value ntile null
+numeric of on optimize optimizer_costs option optionally or order out outer outfile over partition
+percent_rank precision primary procedure purge qualify range rank read read_write reads real
+recursive references regexp release rename repeat replace require resignal restrict return revoke
+right rlike row row_number rows schema schemas second_microsecond select sensitive separator set
+show signal smallint spatial specific sql sql_big_result sql_calc_found_rows sql_small_result
+sqlexception sqlstate sqlwarning ssl starting stored straight_join system table tablesample
+terminated then tinyblob tinyint tinytext to trailing trigger true undo union unique unlock unsigned
+update usage use using utc_date utc_time utc_timestamp values varbinary varchar varcharacter varying
+virtual when where while window with write xor year_month zerofill
+```
+
+### SQLite
+
+The keywords SQLite itself refuses as a bare name. SQLite documents 147 keywords ("SQLite Keywords", the words `sqlite3_keyword_name()` gives) and marks none as reserved; its parser takes most of them as names where it can tell. The list is derived from the engine: on SQLite 3.51.0, each documented keyword was tried as a table alias, `EXISTS (SELECT 1 FROM json_each(json_array('a', 'b')) AS w WHERE w.value = 'b')`, and as a column, `SELECT id FROM t WHERE w = 'b'` on a table with a column named `w`, and the list holds those that fail in either form. 59 fail in both; `current_date`, `current_time`, `current_timestamp` and `null` fail as an alias only, and are refused as a column too, where they would be read as the value and not the column. The 84 other keywords, such as `key`, `action`, `replace` and `plan`, must be accepted. 63 words.
+
+```text
+add all alter and as autoincrement between case cast check collate commit constraint create
+current_date current_time current_timestamp default deferrable delete distinct drop else escape
+except exists foreign from group having in index insert intersect into is isnull join limit not
+nothing notnull null on or order primary raise references returning select set table then to
+transaction union unique update using values when where
+```
+
+### DuckDB
+
+The words of `duckdb_keywords()` whose `keyword_category` is `reserved` (75), and the 30 of category `type_function` that DuckDB takes neither as an alias nor as a column: every one but `columns`, `generated`, `map`, `struct`, `try_cast` and `tuple`. They are the same on 1.4.5, 1.5.6 and 2.0.0. A `type_function` word such as `left` or `join` is a syntax error in `AS _t(left)`, as it is on PostgreSQL, whose grammar DuckDB's comes from. 105 words.
+
+```text
+all analyse analyze and anti any array as asc asof asymmetric at authorization binary both by case
+cast check collate collation column concurrently constraint create cross default deferrable desc
+describe distinct do else end except false fetch for foreign freeze from full glob group having
+ilike in initially inner intersect into is isnull join lambda lateral leading left like limit
+natural not notnull null offset on only or order outer overlaps pivot pivot_longer pivot_wider
+placing positional primary qualify references returning right select semi show similar some
+summarize symmetric table tablesample then to trailing true union unique unpack unpivot using
+variadic verbose when where window with
+```
+
+### BigQuery
+
+The reserved keywords of GoogleSQL for BigQuery, "Lexical structure and syntax", as published in December 2026. 97 words.
+
+```text
+all and any array as asc assert_rows_modified at between by case cast collate contains create cross
+cube current default define desc distinct else end enum escape except exclude exists extract false
+fetch following for from full graph_table group grouping groups hash having if ignore in inner
+intersect interval into is join lateral left like limit lookup merge natural new no not null nulls
+of on or order outer over partition preceding proto qualify range recursive respect right rollup
+rows select set some struct tablesample then to treat true unbounded union unnest using when where
+window with within
+```
+
+### Spark
+
+The words that the Spark SQL Reference, "ANSI Compliance", "SQL Keywords", marks reserved in ANSI mode: those `sql_keywords()` reports as reserved with `spark.sql.ansi.enabled` and `spark.sql.ansi.enforceReservedKeywords` set, on 4.3.0 or 3.5.3. 4.3.0 adds ten and drops `percentile_cont` and `percentile_disc`. Spark refuses these words only when `spark.sql.ansi.enforceReservedKeywords` is true. By default, with ANSI mode on or off, it takes them as names where its parser can tell: `user -> TRUE` and `lateral -> lateral = 'b'` run as lambdas (3.5.3 and 4.3.0). The list is kept so that the SQL runs whatever the session's settings. 83 words.
+
+```text
+all and any as authorization both call case cast check collate collation collations column
+constraint create cross current_date current_path current_schema current_time current_timestamp
+current_user distinct else end escape except execute false fetch filter for foreign from full grant
+group having in inner intersect into is join lateral leading left localtime natural not null offset
+on only or order outer overlaps percentile_cont percentile_disc primary recursive references right
+select session_user some sql table then time to trailing union unique unknown user using when where
+with within
+```
+
+### OpenSearch
+
+OpenSearch publishes no list. These are the keywords of the SQL plugin's grammar at 3.5.0.0 (`OpenSearchSQLLexer.g4`) that its `ident` rule does not admit, neither under `keywordsCanBeId` nor as a function name (`scalarFunctionName`). On 3.5.0 each of them, as a field in `WHERE w = 'b'`, fails on the current engine, and the plugin then runs the query on its legacy engine, which the suite does not rely on ([OpenSearch](#opensearch)). Every other keyword is read as a field by the current engine. Function names are not on the list: `month`, `day`, `date`, `left` and `first` are fields there. 163 words.
+
+```text
+all allow_leading_wildcard analyze_wildcard analyzer and as asc auto_generate_synonyms_phrase_query
+between boolean boost by case case_insensitive cast columns cross cutoff_frequency date_histogram
+day_hour day_microsecond day_minute day_second default_field default_operator delete dense_rank desc
+describe distinct div double else enable_position_increments end escape exclude exists
+extended_stats extract false fields filter flags float from fuzziness fuzzy_max_expansions
+fuzzy_prefix_length fuzzy_rewrite fuzzy_transpositions geo_bounding_box geo_cell geo_distance
+geo_distance_range geo_intersects geo_polygon get_format group having highlight histogram
+hour_microsecond hour_minute hour_second in in_terms include inner int integer interval is join
+lenient like limit long low_freq_operator match match_bool_prefix match_phrase match_phrase_prefix
+match_query matchphrase matchphrasequery matchquery max_determinized_states max_expansions
+minimum_should_match minus minute_microsecond minute_second missing multi_match multimatch
+multimatchquery natural not null nulls offset on operator or order outer over partition percentile
+percentile_approx percentiles phrase_slop position post_tags pre_tags prefix_length query
+query_string quote_analyzer quote_field_suffix range rank regexp regexp_query reverse_nested rewrite
+row_number score score_query scorequery second_microsecond select show simple_query_string slop
+stats std stddev stddev_pop stddev_samp string tables term terms then tie_breaker time_zone
+timestampadd timestampdiff tophits true union using var_pop var_samp variance when where
+wildcard_query wildcardquery year_month zero_terms_query
+```
