@@ -17,13 +17,13 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.28.0 | 4107 | 0 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.28.0 | 4107 | 0 | 0 | 0 | 100% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.28.0 | 4107 | 0 | 0 | 0 | 100% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.28.0 | 4107 | 0 | 0 | 0 | 100% |
-| [Rust](https://github.com/SPANDigital/cel2sql-rs) | v0.28.0 | 4107 | 0 | 0 | 0 | 100% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.28.0 | 4182 | 0 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.28.0 | 4182 | 0 | 0 | 0 | 100% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.28.0 | 4182 | 0 | 0 | 0 | 100% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.28.0 | 4182 | 0 | 0 | 0 | 100% |
+| [Rust](https://github.com/SPANDigital/cel2sql-rs) | v0.28.0 | 4182 | 0 | 0 | 0 | 100% |
 
-The suite has 620 cases and 4107 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
+The suite has 631 cases and 4182 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
 ## By dialect
 
@@ -31,13 +31,13 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET | Rust |
 |---|---:|---:|---:|---:|---:|---:|
-| postgresql | 594 | 594 | 594 | 594 | 594 | 594 |
-| mysql | 585 | 585 | 585 | 585 | 585 | 585 |
-| sqlite | 539 | 539 | 539 | 539 | 539 | 539 |
-| duckdb | 593 | 593 | 593 | 593 | 593 | 593 |
-| bigquery | 594 | 594 | 594 | 594 | 594 | 594 |
-| spark | 607 | 607 | 607 | 607 | 607 | 607 |
-| opensearch | 595 | 595 | 595 | 595 | 595 | 595 |
+| postgresql | 605 | 605 | 605 | 605 | 605 | 605 |
+| mysql | 596 | 596 | 596 | 596 | 596 | 596 |
+| sqlite | 550 | 550 | 550 | 550 | 550 | 550 |
+| duckdb | 604 | 604 | 604 | 604 | 604 | 604 |
+| bigquery | 605 | 605 | 605 | 605 | 605 | 605 |
+| spark | 618 | 618 | 618 | 618 | 618 | 618 |
+| opensearch | 604 | 604 | 604 | 604 | 604 | 604 |
 
 ## Cases that do not pass everywhere
 
