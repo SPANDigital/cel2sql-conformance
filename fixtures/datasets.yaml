@@ -153,7 +153,8 @@ people:
     # of a row). From v0.34.0: rows on row 5 is a list of two strings whose
     # text is JSON, ["{}", "{\"a\":{}}"], and on row 6 [{}], for has() on a
     # loop element; labels is [x, y], [], [null, x], the string ["x"], the
-    # object {"0": x} and the string x on rows 1, 2, 3, 6, 7 and 8, for
+    # object {"0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x} and the
+    # string x on rows 1, 2, 3, 6, 7 and 8, for
     # membership in a dyn value and a trailing index; grid is [[a, b], [c]]
     # and [[d]] on rows 1 and 2, {"0": [b]} on row 7 and the string b on
     # row 8, for two indexes in a row; n is 1, -1, 0.5, 0, 2147483648, the
@@ -221,7 +222,7 @@ people:
         mark: "a{2,x}", tree: { a: 5, cells: { a: { b: r } }, labels: '["x"]', n: "0", rows: [{}] }, opensearch: { tree: {} } }
     - { id: 7, name: "50%_off", age: 23, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
-        tree: { a: '{"b":null}', cells: { "0": { a: { b: r } } }, labels: { "0": x }, n: 1.0e+19, grid: { "0": [b] } }, opensearch: { tree: {} } }
+        tree: { a: '{"b":null}', cells: { "0": { a: { b: r } } }, labels: { "0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x }, n: 1.0e+19, grid: { "0": [b] } }, opensearch: { tree: {} } }
     - { id: 8, name: "it's", age: 24, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         tree: { a: null, cells: [{ a: { b: null } }, 5], labels: x, n: null, grid: b }, opensearch: { tree: { a: null } } }
