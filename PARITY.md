@@ -17,13 +17,13 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.32.0 | 5225 | 0 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.32.0 | 5225 | 0 | 0 | 0 | 100% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.32.0 | 5225 | 0 | 0 | 0 | 100% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.32.0 | 5225 | 0 | 0 | 0 | 100% |
-| [Rust](https://github.com/SPANDigital/cel2sql-rs) | v0.32.0 | 5225 | 0 | 0 | 0 | 100% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.33.0 | 5701 | 0 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.33.0 | 5687 | 0 | 14 | 0 | 100% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.33.0 | 5701 | 0 | 0 | 0 | 100% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.33.0 | 5701 | 0 | 0 | 0 | 100% |
+| [Rust](https://github.com/SPANDigital/cel2sql-rs) | v0.33.0 | 5687 | 0 | 14 | 0 | 100% |
 
-The suite has 781 cases and 5225 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
+The suite has 850 cases and 5701 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
 ## By dialect
 
@@ -31,17 +31,24 @@ Units that pass, out of the units the suite asserts on that dialect. A dash mean
 
 | Dialect | Units | Go | Python | Java | .NET | Rust |
 |---|---:|---:|---:|---:|---:|---:|
-| postgresql | 754 | 754 | 754 | 754 | 754 | 754 |
-| mysql | 745 | 745 | 745 | 745 | 745 | 745 |
-| sqlite | 699 | 699 | 699 | 699 | 699 | 699 |
-| duckdb | 753 | 753 | 753 | 753 | 753 | 753 |
-| bigquery | 754 | 754 | 754 | 754 | 754 | 754 |
-| spark | 768 | 768 | 768 | 768 | 768 | 768 |
-| opensearch | 752 | 752 | 752 | 752 | 752 | 752 |
+| postgresql | 822 | 822 | 820 | 822 | 822 | 820 |
+| mysql | 812 | 812 | 810 | 812 | 812 | 810 |
+| sqlite | 767 | 767 | 765 | 767 | 767 | 765 |
+| duckdb | 821 | 821 | 819 | 821 | 821 | 819 |
+| bigquery | 822 | 822 | 820 | 822 | 822 | 820 |
+| spark | 836 | 836 | 834 | 836 | 836 | 834 |
+| opensearch | 821 | 821 | 819 | 821 | 821 | 819 |
 
 ## Cases that do not pass everywhere
 
 Each cell lists the dialects on which the implementation has a gap, or the capability it lacks. An empty cell means every unit of the case passes there. Dialects an implementation does not target are left out.
+
+### key_chains
+
+| Case | Go | Python | Java | .NET | Rust |
+|---|---|---|---|---|---|
+| `key_chains/has_equals_null` |  | no type-check |  |  | no type-check |
+| `key_chains/has_not_equals_null` |  | no type-check |  |  | no type-check |
 
 ## Gaps every implementation has
 
