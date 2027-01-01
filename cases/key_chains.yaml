@@ -1628,7 +1628,8 @@
     ids: [2]
 
 - id: key_chains/loop_starts_with_field
-  note: A string function of a field of the element of a list of objects takes the value as text, as on a column (json/json_string_function), the pair of key_chains/loop_starts_with_index. Rows 1 and 4 have a variant whose color starts with re.
+  note: |-
+    A string function of a field of the element of a list of objects takes the value as text, as on a column (json/json_string_function), the pair of key_chains/loop_starts_with_index. Rows 1 and 4 have a variant whose color starts with re. On OpenSearch a string function of a field of a nested element fails with unsupported-dialect-feature (SPEC.md, "OpenSearch", "Over a list of objects"): LOCATE(...) = 1 does not take nested(...) (3.5.0), and LIKE ignores case.
   cel: |-
     product.metadata.variants.exists(v, v.color.startsWith("re"))
   env: product
@@ -1646,16 +1647,16 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_VALUE(v, '$.color') LIKE 're%')
     spark: |-
       exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(v, '$.color') LIKE 're%' ESCAPE '\\')
-  unsupported:
-    opensearch: |-
-      OpenSearch's form of startsWith(), LOCATE(...) = 1, does not take nested(...) ("NestedType cannot be cast to class com.alibaba.druid.sql.ast.SQLExpr", 3.5.0), and the suite has no rule yet for a string function of a field of a nested element.
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1, 4]
 
 - id: key_chains/loop_starts_with_index
   note: |-
-    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). A string function of v["color"]: the SQL of key_chains/loop_starts_with_field.
+    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). A string function of v["color"]: the SQL of key_chains/loop_starts_with_field. On OpenSearch a string function of a field of a nested element fails with unsupported-dialect-feature (SPEC.md, "OpenSearch", "Over a list of objects"): LOCATE(...) = 1 does not take nested(...) (3.5.0), and LIKE ignores case.
   cel: |-
     product.metadata.variants.exists(v, v["color"].startsWith("re"))
   env: product
@@ -1673,9 +1674,9 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_VALUE(v, '$.color') LIKE 're%')
     spark: |-
       exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(v, '$.color') LIKE 're%' ESCAPE '\\')
-  unsupported:
-    opensearch: |-
-      OpenSearch's form of startsWith(), LOCATE(...) = 1, does not take nested(...) ("NestedType cannot be cast to class com.alibaba.druid.sql.ast.SQLExpr", 3.5.0), and the suite has no rule yet for a string function of a field of a nested element.
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1, 4]
@@ -1734,7 +1735,7 @@
 
 - id: key_chains/after_index_field_field_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). tree.rows[0].a.b is tree->'rows'->0->'a'->>'b' on PostgreSQL. Go and .NET wrote tree->'rows'->>0.a.b, which PostgreSQL does not parse. Row 1's rows[0].a.b is r; row 2's is s. OpenSearch has no list index.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). tree.rows[0].a.b is tree->'rows'->0->'a'->>'b' on PostgreSQL. Go and .NET wrote tree->'rows'->>0.a.b, which PostgreSQL does not parse. Row 1's rows[0].a.b is r; row 2's is s. OpenSearch has no list index. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree.rows[0].a.b == "r"
   env: default
@@ -1743,7 +1744,7 @@
     postgresql: |-
       tree->'rows'->0->'a'->>'b' = 'r'
     mysql: |-
-      tree->>'$.rows[0].a.b' = 'r'
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.b' END = 'r'
     sqlite: |-
       json_extract(tree, '$.rows[0].a.b') = 'r'
     duckdb: |-
@@ -1761,7 +1762,7 @@
 
 - id: key_chains/after_index_index_index_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Every step read by index: the SQL of key_chains/after_index_field_field_equals.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Every step read by index: the SQL of key_chains/after_index_field_field_equals. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree["rows"][0]["a"]["b"] == "r"
   env: default
@@ -1770,7 +1771,7 @@
     postgresql: |-
       tree->'rows'->0->'a'->>'b' = 'r'
     mysql: |-
-      tree->>'$.rows[0].a.b' = 'r'
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.b' END = 'r'
     sqlite: |-
       json_extract(tree, '$.rows[0].a.b') = 'r'
     duckdb: |-
@@ -1788,7 +1789,7 @@
 
 - id: key_chains/after_index_mixed_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A field, the list index, an index and a field: the SQL of key_chains/after_index_field_field_equals.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A field, the list index, an index and a field: the SQL of key_chains/after_index_field_field_equals. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree.rows[0]["a"].b == "r"
   env: default
@@ -1797,7 +1798,7 @@
     postgresql: |-
       tree->'rows'->0->'a'->>'b' = 'r'
     mysql: |-
-      tree->>'$.rows[0].a.b' = 'r'
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.b' END = 'r'
     sqlite: |-
       json_extract(tree, '$.rows[0].a.b') = 'r'
     duckdb: |-
@@ -1815,7 +1816,7 @@
 
 - id: key_chains/after_index_schema_metadata_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). On a jsonb column, a key by index, the list index and a field: product.metadata->'variants'->0->>'color'. Rows 1 and 2 have a first variant that is blue; row 5's list is empty, where CEL fails.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). On a jsonb column, a key by index, the list index and a field: product.metadata->'variants'->0->>'color'. Rows 1 and 2 have a first variant that is blue; row 5's list is empty, where CEL fails. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     product.metadata["variants"][0].color == "blue"
   env: product
@@ -1824,7 +1825,7 @@
     postgresql: |-
       product.metadata->'variants'->0->>'color' = 'blue'
     mysql: |-
-      product.metadata->>'$.variants[0].color' = 'blue'
+      CASE WHEN JSON_TYPE(product.metadata->'$.variants') = 'ARRAY' THEN product.metadata->>'$.variants[0].color' END = 'blue'
     sqlite: |-
       json_extract(product.metadata, '$.variants[0].color') = 'blue'
     duckdb: |-
@@ -1842,7 +1843,7 @@
 
 - id: key_chains/after_index_schema_json_column_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). On a json column, a field, the list index and a key by index. Row 2's first variant is red.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). On a json column, a field, the list index and a key by index. Row 2's first variant is red. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     product.attributes.variants[0]["color"] == "red"
   env: product
@@ -1851,7 +1852,7 @@
     postgresql: |-
       product.attributes->'variants'->0->>'color' = 'red'
     mysql: |-
-      product.attributes->>'$.variants[0].color' = 'red'
+      CASE WHEN JSON_TYPE(product.attributes->'$.variants') = 'ARRAY' THEN product.attributes->>'$.variants[0].color' END = 'red'
     sqlite: |-
       json_extract(product.attributes, '$.variants[0].color') = 'red'
     duckdb: |-
@@ -1869,7 +1870,7 @@
 
 - id: key_chains/after_index_not_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). != of a chain after a list index takes the JSON null test, read as JSON with every step, the index too (SPEC.md, "Missing keys and JSON null"). Row 3's rows[0].a.b is JSON null, so != is true; row 4's lacks b, where CEL fails.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). != of a chain after a list index takes the JSON null test, read as JSON with every step, the index too (SPEC.md, "Missing keys and JSON null"). Row 3's rows[0].a.b is JSON null, so != is true; row 4's lacks b, where CEL fails. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree.rows[0].a.b != "r"
   env: default
@@ -1878,7 +1879,7 @@
     postgresql: |-
       CASE WHEN jsonb_typeof(tree->'rows'->0->'a'->'b') = 'null' THEN TRUE ELSE tree->'rows'->0->'a'->>'b' != 'r' END
     mysql: |-
-      CASE WHEN JSON_TYPE(tree->'$.rows[0].a.b') = 'NULL' THEN TRUE ELSE tree->>'$.rows[0].a.b' != 'r' END
+      CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.b' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.b' END != 'r' END
     sqlite: |-
       CASE WHEN json_type(tree, '$.rows[0].a.b') = 'null' THEN TRUE ELSE json_extract(tree, '$.rows[0].a.b') != 'r' END
     duckdb: |-
@@ -1896,7 +1897,7 @@
 
 - id: key_chains/after_index_equals_negated
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). == under a negation, with FALSE in the null branch. Row 3's value is JSON null, so == is false and its negation true.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). == under a negation, with FALSE in the null branch. Row 3's value is JSON null, so == is false and its negation true. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     !(tree["rows"][0].a.b == "r")
   env: default
@@ -1905,7 +1906,7 @@
     postgresql: |-
       NOT (CASE WHEN jsonb_typeof(tree->'rows'->0->'a'->'b') = 'null' THEN FALSE ELSE tree->'rows'->0->'a'->>'b' = 'r' END)
     mysql: |-
-      NOT (CASE WHEN JSON_TYPE(tree->'$.rows[0].a.b') = 'NULL' THEN FALSE ELSE tree->>'$.rows[0].a.b' = 'r' END)
+      NOT (CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.b' END) = 'NULL' THEN FALSE ELSE CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.b' END = 'r' END)
     sqlite: |-
       NOT (CASE WHEN json_type(tree, '$.rows[0].a.b') = 'null' THEN FALSE ELSE json_extract(tree, '$.rows[0].a.b') = 'r' END)
     duckdb: |-
@@ -1923,7 +1924,7 @@
 
 - id: key_chains/after_index_json_column_not_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). On a json column the null test is json_typeof on PostgreSQL. Rows 2 and 3.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). On a json column the null test is json_typeof on PostgreSQL. Rows 2 and 3. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     product.tree_json.rows[0].a.b != "r"
   env: product
@@ -1932,7 +1933,7 @@
     postgresql: |-
       CASE WHEN json_typeof(product.tree_json->'rows'->0->'a'->'b') = 'null' THEN TRUE ELSE product.tree_json->'rows'->0->'a'->>'b' != 'r' END
     mysql: |-
-      CASE WHEN JSON_TYPE(product.tree_json->'$.rows[0].a.b') = 'NULL' THEN TRUE ELSE product.tree_json->>'$.rows[0].a.b' != 'r' END
+      CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(product.tree_json->'$.rows') = 'ARRAY' THEN product.tree_json->'$.rows[0].a.b' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(product.tree_json->'$.rows') = 'ARRAY' THEN product.tree_json->>'$.rows[0].a.b' END != 'r' END
     sqlite: |-
       CASE WHEN json_type(product.tree_json, '$.rows[0].a.b') = 'null' THEN TRUE ELSE json_extract(product.tree_json, '$.rows[0].a.b') != 'r' END
     duckdb: |-
@@ -1950,7 +1951,7 @@
 
 - id: key_chains/after_index_number
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Compared with a number, the value is made a number as in SPEC.md, "JSON numbers". Row 2's rows[0].a.n is 8, row 1's 3.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Compared with a number, the value is made a number as in SPEC.md, "JSON numbers". Row 2's rows[0].a.n is 8, row 1's 3. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: tree.rows[0].a.n > 4
   env: default
   requires: [json]
@@ -1958,7 +1959,7 @@
     postgresql: |-
       (tree->'rows'->0->'a'->>'n')::numeric > 4
     mysql: |-
-      (tree->>'$.rows[0].a.n') + 0 > 4
+      (CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.n' END) + 0 > 4
     sqlite: |-
       (json_extract(tree, '$.rows[0].a.n')) + 0 > 4
     duckdb: |-
@@ -1976,15 +1977,15 @@
 
 - id: key_chains/after_index_has
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). has() of a chain after a list index tests the whole path, the index a step of it: jsonb_extract_path(tree, 'rows', '0', 'a', 'b') on PostgreSQL, whose text step '0' indexes an array. On Spark the parent is read with from_json from the root, the index with get() (SPEC.md, "has() on BigQuery and Spark"). Row 3's b is JSON null, which is present; row 4's a has no b.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). has() of a chain after a list index tests the whole path, the index a step of it: a chain of -> on PostgreSQL, tree->'rows'->0->'a'->'b' IS NOT NULL, since jsonb_extract_path(tree, 'rows', '0', 'a', 'b') also reads the key "0" of an object (key_chains/after_index_not_array_has). On MySQL the path is tested only where rows is an array. On Spark element 0 is read by itself with get_json_object and parsed with from_json, where the path up to a is not NULL (SPEC.md, "has() on BigQuery and Spark"). Row 3's b is JSON null, which is present; row 4's a has no b.
   cel: has(tree.rows[0].a.b)
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      jsonb_extract_path(tree, 'rows', '0', 'a', 'b') IS NOT NULL
+      tree->'rows'->0->'a'->'b' IS NOT NULL
     mysql: |-
-      JSON_CONTAINS_PATH(tree, 'one', '$.rows[0].a.b')
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN JSON_CONTAINS_PATH(tree, 'one', '$.rows[0].a.b') END
     sqlite: |-
       json_type(tree, '$.rows[0].a.b') IS NOT NULL
     duckdb: |-
@@ -1992,7 +1993,7 @@
     bigquery: |-
       JSON_QUERY(tree, '$.rows[0].a.b') IS NOT NULL
     spark: |-
-      map_contains_key(get(from_json(tree, 'STRUCT<`rows`: ARRAY<STRUCT<`a`: MAP<STRING, STRING>>>>').`rows`, 0).`a`, 'b')
+      CASE WHEN get_json_object(tree, '$.rows[0].a') IS NOT NULL THEN map_contains_key(from_json(get_json_object(tree, '$.rows[0]'), 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2002,7 +2003,7 @@
 
 - id: key_chains/after_index_has_json_column
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). has() after a list index on a json column: a chain of -> on PostgreSQL. Rows 1 to 3.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). has() after a list index on a json column: a chain of -> on PostgreSQL. Rows 1 to 3. On MySQL the path is tested only where rows is an array, and on Spark element 0 is read by itself (SPEC.md, "A chain after a list index", "has() on BigQuery and Spark").
   cel: |-
     has(product.tree_json["rows"][0].a.b)
   env: product
@@ -2011,7 +2012,7 @@
     postgresql: |-
       product.tree_json->'rows'->0->'a'->'b' IS NOT NULL
     mysql: |-
-      JSON_CONTAINS_PATH(product.tree_json, 'one', '$.rows[0].a.b')
+      CASE WHEN JSON_TYPE(product.tree_json->'$.rows') = 'ARRAY' THEN JSON_CONTAINS_PATH(product.tree_json, 'one', '$.rows[0].a.b') END
     sqlite: |-
       json_type(product.tree_json, '$.rows[0].a.b') IS NOT NULL
     duckdb: |-
@@ -2019,7 +2020,7 @@
     bigquery: |-
       JSON_QUERY(product.tree_json, '$.rows[0].a.b') IS NOT NULL
     spark: |-
-      map_contains_key(get(from_json(product.tree_json, 'STRUCT<`rows`: ARRAY<STRUCT<`a`: MAP<STRING, STRING>>>>').`rows`, 0).`a`, 'b')
+      CASE WHEN get_json_object(product.tree_json, '$.rows[0].a') IS NOT NULL THEN map_contains_key(from_json(get_json_object(product.tree_json, '$.rows[0]'), 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2029,15 +2030,15 @@
 
 - id: key_chains/after_index_not_has
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). !has() after a list index is guarded by a test that the parent, rows[0].a, is an object (SPEC.md, "JSON key chains", "has() where CEL fails"). Only row 4's a is an object without b; rows 5 to 8 have no rows, and rows 9 on a NULL tree, where CEL fails.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). !has() after a list index is guarded by a test that the parent, rows[0].a, is an object, joined on MySQL by the test that rows is an array; on PostgreSQL the test of the path is a chain of ->, and on Spark element 0 is read by itself (SPEC.md, "JSON key chains", "has() where CEL fails"). Only row 4's a is an object without b; rows 5 to 8 have no rows, and rows 9 and 10 a tree that is not an object, and rows 11 on a NULL tree, where CEL fails.
   cel: '!has(tree.rows[0].a.b)'
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      NOT (CASE WHEN jsonb_typeof(tree->'rows'->0->'a') = 'object' THEN jsonb_extract_path(tree, 'rows', '0', 'a', 'b') IS NOT NULL END)
+      NOT (CASE WHEN jsonb_typeof(tree->'rows'->0->'a') = 'object' THEN tree->'rows'->0->'a'->'b' IS NOT NULL END)
     mysql: |-
-      NOT (CASE WHEN JSON_TYPE(tree->'$.rows[0].a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.rows[0].a.b') END)
+      NOT (CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' AND JSON_TYPE(tree->'$.rows[0].a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.rows[0].a.b') END)
     sqlite: |-
       NOT (CASE WHEN json_type(tree, '$.rows[0].a') = 'object' THEN json_type(tree, '$.rows[0].a.b') IS NOT NULL END)
     duckdb: |-
@@ -2045,7 +2046,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.rows[0].a')) = 'object' THEN JSON_QUERY(tree, '$.rows[0].a.b') IS NOT NULL END)
     spark: |-
-      NOT map_contains_key(get(from_json(tree, 'STRUCT<`rows`: ARRAY<STRUCT<`a`: MAP<STRING, STRING>>>>').`rows`, 0).`a`, 'b')
+      NOT (CASE WHEN get_json_object(tree, '$.rows[0].a') IS NOT NULL THEN map_contains_key(from_json(get_json_object(tree, '$.rows[0]'), 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2055,7 +2056,7 @@
 
 - id: key_chains/after_index_size
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). size() of a JSON list after a list index reads it as JSON with every step. Row 2's rows[0].a.labels is empty.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). size() of a JSON list after a list index reads it as JSON with every step. Row 2's rows[0].a.labels is empty. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: size(tree.rows[0].a.labels) == 0
   env: default
   requires: [json]
@@ -2063,7 +2064,7 @@
     postgresql: |-
       jsonb_array_length(tree->'rows'->0->'a'->'labels') = 0
     mysql: |-
-      JSON_LENGTH(tree->'$.rows[0].a.labels') = 0
+      JSON_LENGTH(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.labels' END) = 0
     sqlite: |-
       json_array_length(json_extract(tree, '$.rows[0].a.labels')) = 0
     duckdb: |-
@@ -2081,7 +2082,7 @@
 
 - id: key_chains/after_index_in
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Membership in a JSON list reached through a list index, every step read by index. Row 1's rows[0].a.labels holds q.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Membership in a JSON list reached through a list index, every step read by index. Row 1's rows[0].a.labels holds q. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     "q" in tree["rows"][0]["a"]["labels"]
   env: default
@@ -2090,7 +2091,7 @@
     postgresql: |-
       'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'rows'->0->'a'->'labels')))
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.rows[0].a.labels')
+      JSON_OVERLAPS(JSON_ARRAY('q'), CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.labels' END)
     sqlite: |-
       EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows[0].a.labels')) WHERE value = 'q')
     duckdb: |-
@@ -2107,7 +2108,7 @@
 
 - id: key_chains/after_index_exists
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). exists() over a JSON list reached through a list index. Row 1.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). exists() over a JSON list reached through a list index. Row 1. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree.rows[0].a.labels.exists(l, l == "q")
   env: default
@@ -2116,7 +2117,7 @@
     postgresql: |-
       EXISTS (SELECT 1 FROM jsonb_array_elements_text(tree->'rows'->0->'a'->'labels') AS l WHERE l = 'q')
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows[0].a.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = 'q') > 0
+      (SELECT COUNT(*) FROM JSON_TABLE(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.labels' END, '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = 'q') > 0
     sqlite: |-
       EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows[0].a.labels')) AS l WHERE l.value = 'q')
     duckdb: |-
@@ -2134,7 +2135,7 @@
 
 - id: key_chains/after_index_starts_with
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A string function of a chain after a list index takes the value as text. Row 1.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A string function of a chain after a list index takes the value as text. Row 1. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree.rows[0].a.b.startsWith("r")
   env: default
@@ -2143,7 +2144,7 @@
     postgresql: |-
       tree->'rows'->0->'a'->>'b' LIKE 'r%' ESCAPE E'\\'
     mysql: |-
-      tree->>'$.rows[0].a.b' LIKE 'r%' ESCAPE '\\'
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.b' END LIKE 'r%' ESCAPE '\\'
     sqlite: |-
       json_extract(tree, '$.rows[0].a.b') LIKE 'r%' ESCAPE '\'
     duckdb: |-
@@ -2161,7 +2162,7 @@
 
 - id: key_chains/after_index_out_of_range_not_equals
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). An index past the end of the list is NULL, as CEL fails there (SPEC.md, "JSON lists", "An index"); the null test is NULL too. Only row 2 has a rows[1], whose a.b is r.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). An index past the end of the list is NULL, as CEL fails there (SPEC.md, "JSON lists", "An index"); the null test is NULL too. Only row 2 has a rows[1], whose a.b is r. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree.rows[1].a.b != "x"
   env: default
@@ -2170,7 +2171,7 @@
     postgresql: |-
       CASE WHEN jsonb_typeof(tree->'rows'->1->'a'->'b') = 'null' THEN TRUE ELSE tree->'rows'->1->'a'->>'b' != 'x' END
     mysql: |-
-      CASE WHEN JSON_TYPE(tree->'$.rows[1].a.b') = 'NULL' THEN TRUE ELSE tree->>'$.rows[1].a.b' != 'x' END
+      CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[1].a.b' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[1].a.b' END != 'x' END
     sqlite: |-
       CASE WHEN json_type(tree, '$.rows[1].a.b') = 'null' THEN TRUE ELSE json_extract(tree, '$.rows[1].a.b') != 'x' END
     duckdb: |-
@@ -2188,7 +2189,7 @@
 
 - id: key_chains/after_index_out_of_range_negated
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). == under a negation past the end of the list: NULL on rows 1, 3 and 4, where CEL fails, so only row 2 is selected.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). == under a negation past the end of the list: NULL on rows 1, 3 and 4, where CEL fails, so only row 2 is selected. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     !(tree.rows[1]["a"].b == "x")
   env: default
@@ -2197,7 +2198,7 @@
     postgresql: |-
       NOT (CASE WHEN jsonb_typeof(tree->'rows'->1->'a'->'b') = 'null' THEN FALSE ELSE tree->'rows'->1->'a'->>'b' = 'x' END)
     mysql: |-
-      NOT (CASE WHEN JSON_TYPE(tree->'$.rows[1].a.b') = 'NULL' THEN FALSE ELSE tree->>'$.rows[1].a.b' = 'x' END)
+      NOT (CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[1].a.b' END) = 'NULL' THEN FALSE ELSE CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[1].a.b' END = 'x' END)
     sqlite: |-
       NOT (CASE WHEN json_type(tree, '$.rows[1].a.b') = 'null' THEN FALSE ELSE json_extract(tree, '$.rows[1].a.b') = 'x' END)
     duckdb: |-
@@ -2215,7 +2216,7 @@
 
 - id: key_chains/after_index_list_index
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A second list index after the keys that follow the first. Row 1's rows[0].a.labels[0] is q.
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A second list index after the keys that follow the first. Row 1's rows[0].a.labels[0] is q. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     tree.rows[0].a.labels[0] == "q"
   env: default
@@ -2224,7 +2225,7 @@
     postgresql: |-
       tree->'rows'->0->'a'->'labels'->>0 = 'q'
     mysql: |-
-      tree->>'$.rows[0].a.labels[0]' = 'q'
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.labels[0]' END = 'q'
     sqlite: |-
       json_extract(tree, '$.rows[0].a.labels[0]') = 'q'
     duckdb: |-
@@ -2239,6 +2240,112 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: key_chains/after_index_not_array_equals
+  note: |-
+    An index reads only a list (SPEC.md, "JSON key chains", "A chain after a list index"). Rows 6 to 8 of people hold at tree.cells a value that an index must not read as a list: on row 6 an object, {"a":{"b":"r"}}, on row 7 an object whose key is the text "0", {"0":{"a":{"b":"r"}}}, and on row 8 the list [{"a":{"b":null}}, 5], whose element 0 is an object and element 1 a number. In CEL, tree.cells[0] fails on rows 6 and 7: an int index into a map finds no key, the key "0" included (cel-go: "no such key: 0"). Row 1 holds [{"a":{"b":"r"}}] and row 2 [{"a":{"n":1}}]. Only row 1 is selected. MySQL reads [0] of a value that is not an array as the value itself, so tree->>'$.cells[0].a.b' is r on row 6 (8.0 and 8.4), and the read is made only where JSON_TYPE(tree->'$.cells') is ARRAY. SQLite's $.cells[0], DuckDB's ->0 and Spark's get_json_object read neither object as a list (3.51; 1.4.5, 1.5.6, 2.0.0; 3.5.3 and 4.3.0).
+  cel: |-
+    tree.cells[0].a.b == "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'cells'->0->'a'->>'b' = 'r'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.cells') = 'ARRAY' THEN tree->>'$.cells[0].a.b' END = 'r'
+    sqlite: |-
+      json_extract(tree, '$.cells[0].a.b') = 'r'
+    duckdb: |-
+      (tree->'cells'->0->'a'->>'b') = 'r'
+    bigquery: |-
+      JSON_VALUE(tree, '$.cells[0].a.b') = 'r'
+    spark: |-
+      get_json_object(tree, '$.cells[0].a.b') = 'r'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/after_index_not_array_not_equals
+  note: |-
+    An index reads only a list, under the JSON null test too (SPEC.md, "JSON key chains", "A chain after a list index"). Rows 6 to 8 of people hold at tree.cells a value that an index must not read as a list: on row 6 an object, {"a":{"b":"r"}}, on row 7 an object whose key is the text "0", {"0":{"a":{"b":"r"}}}, and on row 8 the list [{"a":{"b":null}}, 5], whose element 0 is an object and element 1 a number. In CEL, tree.cells[0] fails on rows 6 and 7: an int index into a map finds no key, the key "0" included (cel-go: "no such key: 0"). Row 1 holds [{"a":{"b":"r"}}] and row 2 [{"a":{"n":1}}]. Row 8's element 0 holds b: null, which is not r, so row 8 is selected; rows 6 and 7 are not, as CEL fails there, and neither is row 1.
+  cel: |-
+    tree.cells[0].a.b != "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'cells'->0->'a'->'b') = 'null' THEN TRUE ELSE tree->'cells'->0->'a'->>'b' != 'r' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.cells') = 'ARRAY' THEN tree->'$.cells[0].a.b' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(tree->'$.cells') = 'ARRAY' THEN tree->>'$.cells[0].a.b' END != 'r' END
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.cells[0].a.b') = 'null' THEN TRUE ELSE json_extract(tree, '$.cells[0].a.b') != 'r' END
+    duckdb: |-
+      CASE WHEN json_type((tree->'cells'->0->'a'->'b')) = 'NULL' THEN TRUE ELSE (tree->'cells'->0->'a'->>'b') != 'r' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.cells[0].a.b')) = 'null' THEN TRUE ELSE JSON_VALUE(tree, '$.cells[0].a.b') != 'r' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.cells[0].a.b')) THEN TRUE ELSE get_json_object(tree, '$.cells[0].a.b') != 'r' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [8]
+
+- id: key_chains/after_index_not_array_has
+  note: |-
+    has() after a list index tests the path only through a list (SPEC.md, "JSON key chains", "A chain after a list index", and "has() on BigQuery and Spark"). Rows 6 to 8 of people hold at tree.cells a value that an index must not read as a list: on row 6 an object, {"a":{"b":"r"}}, on row 7 an object whose key is the text "0", {"0":{"a":{"b":"r"}}}, and on row 8 the list [{"a":{"b":null}}, 5], whose element 0 is an object and element 1 a number. In CEL, tree.cells[0] fails on rows 6 and 7: an int index into a map finds no key, the key "0" included (cel-go: "no such key: 0"). Row 1 holds [{"a":{"b":"r"}}] and row 2 [{"a":{"n":1}}]. Rows 1 and 8 are selected: row 8's element 0 holds b, whose value is null, and its element 1, a number, does not matter. On PostgreSQL jsonb_extract_path(tree, 'cells', '0', 'a', 'b') reads the key "0" of row 7's object and selects it; the chain tree->'cells'->0 does not (16 and 17). On MySQL JSON_CONTAINS_PATH(tree, 'one', '$.cells[0].a.b') selects row 6 without the array test. On Spark the form of v0.33.0's first draft, from_json of the whole list as ARRAY<STRUCT<...>>, is NULL on row 8, where element 1 is not an object; the element is read by itself, get_json_object(tree, '$.cells[0]'), and the test that get_json_object(tree, '$.cells[0].a') is not NULL makes sure that it is an object and not a string whose text is one (3.5.3 and 4.3.0, ANSI on and off).
+  cel: has(tree.cells[0].a.b)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'cells'->0->'a'->'b' IS NOT NULL
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.cells') = 'ARRAY' THEN JSON_CONTAINS_PATH(tree, 'one', '$.cells[0].a.b') END
+    sqlite: |-
+      json_type(tree, '$.cells[0].a.b') IS NOT NULL
+    duckdb: |-
+      json_exists(tree, '$.cells[0].a.b')
+    bigquery: |-
+      JSON_QUERY(tree, '$.cells[0].a.b') IS NOT NULL
+    spark: |-
+      CASE WHEN get_json_object(tree, '$.cells[0].a') IS NOT NULL THEN map_contains_key(from_json(get_json_object(tree, '$.cells[0]'), 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 8]
+
+- id: key_chains/after_index_not_array_not_has
+  note: |-
+    !has() after a list index: the guard of has() where CEL fails, and the index reads only a list (SPEC.md, "JSON key chains", "has() where CEL fails" and "A chain after a list index"). Rows 6 to 8 of people hold at tree.cells a value that an index must not read as a list: on row 6 an object, {"a":{"b":"r"}}, on row 7 an object whose key is the text "0", {"0":{"a":{"b":"r"}}}, and on row 8 the list [{"a":{"b":null}}, 5], whose element 0 is an object and element 1 a number. In CEL, tree.cells[0] fails on rows 6 and 7: an int index into a map finds no key, the key "0" included (cel-go: "no such key: 0"). Row 1 holds [{"a":{"b":"r"}}] and row 2 [{"a":{"n":1}}]. Only row 2 is selected, whose element 0 has an object a without b.
+  cel: '!has(tree.cells[0].a.b)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(tree->'cells'->0->'a') = 'object' THEN tree->'cells'->0->'a'->'b' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(tree->'$.cells') = 'ARRAY' AND JSON_TYPE(tree->'$.cells[0].a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.cells[0].a.b') END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.cells[0].a') = 'object' THEN json_type(tree, '$.cells[0].a.b') IS NOT NULL END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((tree->'cells'->0->'a')) = 'OBJECT' THEN json_exists(tree, '$.cells[0].a.b') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.cells[0].a')) = 'object' THEN JSON_QUERY(tree, '$.cells[0].a.b') IS NOT NULL END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(tree, '$.cells[0].a') IS NOT NULL THEN map_contains_key(from_json(get_json_object(tree, '$.cells[0]'), 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
 
 - id: key_chains/paren_schema_index_index
   note: |-
@@ -2609,7 +2716,7 @@
 
 - id: key_chains/paren_after_index
   note: |-
-    Parentheses carry no meaning: a chain in parentheses gives exactly the SQL of the chain without them (SPEC.md, "JSON key chains", "Parentheses"). CEL's parser keeps no trace of them in the syntax tree. (tree.rows[0]).a.b is tree.rows[0].a.b (key_chains/after_index_field_field_equals). Row 1.
+    Parentheses carry no meaning: a chain in parentheses gives exactly the SQL of the chain without them (SPEC.md, "JSON key chains", "Parentheses"). CEL's parser keeps no trace of them in the syntax tree. (tree.rows[0]).a.b is tree.rows[0].a.b (key_chains/after_index_field_field_equals). Row 1. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
   cel: |-
     (tree.rows[0]).a.b == "r"
   env: default
@@ -2618,7 +2725,7 @@
     postgresql: |-
       tree->'rows'->0->'a'->>'b' = 'r'
     mysql: |-
-      tree->>'$.rows[0].a.b' = 'r'
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.b' END = 'r'
     sqlite: |-
       json_extract(tree, '$.rows[0].a.b') = 'r'
     duckdb: |-
@@ -2633,6 +2740,32 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: key_chains/has_one_key
+  note: |-
+    has() of one key of a JSON value that is not known to be an object (SPEC.md, "JSON key chains", "has() where CEL fails"). Rows 1 to 4 and 6 to 8 have a, whose value is an object, the number 5, a string and JSON null, all present. Row 5 lacks a, and on rows 9 and 10 tree is not an object but the list ["a"] and the JSON string "a", where has() fails in CEL. On PostgreSQL tree ? 'a' tests an element of a list and the string itself, and selects rows 9 and 10 (16 and 17); tree->'a' is NULL for both. The forms of the other dialects are NULL or false there (MySQL 8.0 and 8.4, SQLite 3.51, DuckDB 1.4.5, 1.5.6 and 2.0.0, Spark 3.5.3 and 4.3.0).
+  cel: has(tree.a)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a' IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(tree, 'one', '$.a')
+    sqlite: |-
+      json_type(tree, '$.a') IS NOT NULL
+    duckdb: |-
+      json_exists(tree, '$.a')
+    bigquery: |-
+      JSON_QUERY(tree, '$.a') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(tree), 'a')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 6, 7, 8]
 
 - id: key_chains/has_field_field
   note: |-
@@ -2741,13 +2874,13 @@
 
 - id: key_chains/not_has_one_key
   note: |-
-    In CEL has(e.f) is an error unless e is a map or a message (cel-spec, langdef.md, Field Selection), and selecting a.b from a row whose tree lacks a, or is NULL, fails before has() runs. So has(tree.a.b) fails where a is missing, a number, a string or JSON null, and where tree is NULL, and neither has() nor !has() selects such a row (SPEC.md, "JSON key chains", "has() where CEL fails"). One key: the parent is tree itself, and the guard tests its JSON type, so that a NULL tree, where CEL fails, gives NULL on every dialect. Row 5 alone has no a.
+    In CEL has(e.f) is an error unless e is a map or a message (cel-spec, langdef.md, Field Selection), and selecting a.b from a row whose tree lacks a, or is NULL, fails before has() runs. So has(tree.a.b) fails where a is missing, a number, a string or JSON null, and where tree is NULL, and neither has() nor !has() selects such a row (SPEC.md, "JSON key chains", "has() where CEL fails"). One key: the parent is tree itself, and the guard tests its JSON type, so that a NULL tree, where CEL fails, gives NULL on every dialect. Row 5 alone has no a. On PostgreSQL the key is tested with tree->'a' IS NOT NULL, not tree ? 'a', which is true of the list ["a"] and the string "a" (key_chains/has_one_key). Rows 9 and 10 hold those, where CEL fails, and the guard makes them NULL.
   cel: '!has(tree.a)'
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      NOT (CASE WHEN jsonb_typeof(tree) = 'object' THEN tree ? 'a' END)
+      NOT (CASE WHEN jsonb_typeof(tree) = 'object' THEN tree->'a' IS NOT NULL END)
     mysql: |-
       NOT (CASE WHEN JSON_TYPE(tree) = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a') END)
     sqlite: |-

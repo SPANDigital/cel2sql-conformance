@@ -195,6 +195,22 @@
               }
             }
           },
+          "cells": {
+            "type": "nested",
+            "properties": {
+              "a": {
+                "type": "object",
+                "properties": {
+                  "b": {
+                    "type": "keyword"
+                  },
+                  "n": {
+                    "type": "double"
+                  }
+                }
+              }
+            }
+          },
           "rows": {
             "type": "nested",
             "properties": {

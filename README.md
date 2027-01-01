@@ -125,7 +125,7 @@ At first only 15 of 80 cases had `rows`. The rest had been exported from the Go 
 
 Five implementations use the suite: Go, Python, Java, .NET and Rust, each on all seven dialects. Each pins a release of the suite in its `conformance/VERSION` and lists the cases it fails in `conformance/gaps.yaml`. A new release comes first, with its cases and its SPEC text, and each implementation then adopts it in a change of its own, listing as gaps whatever it does not pass yet.
 
-[PARITY.md](PARITY.md) and the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html) are regenerated daily from those files, and show the release each implementation pins and what it does with each case. v0.33.0 has 776 cases, 5188 units on seven dialects.
+[PARITY.md](PARITY.md) and the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html) are regenerated daily from those files, and show the release each implementation pins and what it does with each case. v0.33.0 has 781 cases, 5225 units on seven dialects.
 
 The suite is at version 0.x, so its format may still change.
 

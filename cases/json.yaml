@@ -75,13 +75,13 @@
 
 - id: json/json_has_field
   note: |-
-    A key whose value is JSON null is present: row 4 is selected. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Before v0.17.0 the case expected JSON_VALUE(product.metadata, '$.brand') IS NOT NULL on BigQuery and get_json_object(product.metadata, '$.brand') IS NOT NULL on Spark, both NULL for a JSON null, which missed row 4. BigQuery's JSON_QUERY of a JSON column gives the JSON value null for a JSON null and SQL NULL for a missing key; Spark's json_object_keys lists a key whose value is null (Spark 3.5.3). See SPEC.md, "has() on BigQuery and Spark".
+    A key whose value is JSON null is present: row 4 is selected. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Before v0.17.0 the case expected JSON_VALUE(product.metadata, '$.brand') IS NOT NULL on BigQuery and get_json_object(product.metadata, '$.brand') IS NOT NULL on Spark, both NULL for a JSON null, which missed row 4. BigQuery's JSON_QUERY of a JSON column gives the JSON value null for a JSON null and SQL NULL for a missing key; Spark's json_object_keys lists a key whose value is null (Spark 3.5.3). See SPEC.md, "has() on BigQuery and Spark". On PostgreSQL the test is product.metadata->'brand' IS NOT NULL from v0.33.0; product.metadata ? 'brand' is also true where the column is a list that holds the string brand, or is that string (SPEC.md, "JSON key chains", "has() where CEL fails"; key_chains/has_one_key). The rows do not change.
   cel: has(product.metadata.brand)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      product.metadata ? 'brand'
+      product.metadata->'brand' IS NOT NULL
     mysql: |-
       JSON_CONTAINS_PATH(product.metadata, 'one', '$.brand')
     sqlite: |-
@@ -387,13 +387,13 @@
 
 - id: json/json_has_field_negated
   note: |-
-    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has no brand either. Asserted on BigQuery and Spark from v0.17.0: NOT JSON_VALUE(...) IS NOT NULL and NOT get_json_object(...) IS NOT NULL select row 4. json_object_keys of an object is never NULL, so its negation is NULL nowhere here; on Spark 3.5.3 the form selects rows 3 and 5 of the first five. See SPEC.md, "has() on BigQuery and Spark". From v0.33.0 the form is guarded on every dialect but Spark, CASE WHEN <JSON type of the column> = 'object' THEN ... END, so that !has() is NULL where the column is not an object and CEL fails; the rows do not change (SPEC.md, "JSON key chains", "has() where CEL fails").
+    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has no brand either. Asserted on BigQuery and Spark from v0.17.0: NOT JSON_VALUE(...) IS NOT NULL and NOT get_json_object(...) IS NOT NULL select row 4. json_object_keys of an object is never NULL, so its negation is NULL nowhere here; on Spark 3.5.3 the form selects rows 3 and 5 of the first five. See SPEC.md, "has() on BigQuery and Spark". From v0.33.0 the form is guarded on every dialect but Spark, CASE WHEN <JSON type of the column> = 'object' THEN ... END, so that !has() is NULL where the column is not an object and CEL fails; the rows do not change (SPEC.md, "JSON key chains", "has() where CEL fails"). The PostgreSQL test of the key is product.metadata->'brand' IS NOT NULL, as in json/json_has_field.
   cel: '!has(product.metadata.brand)'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (CASE WHEN jsonb_typeof(product.metadata) = 'object' THEN product.metadata ? 'brand' END)
+      NOT (CASE WHEN jsonb_typeof(product.metadata) = 'object' THEN product.metadata->'brand' IS NOT NULL END)
     mysql: |-
       NOT (CASE WHEN JSON_TYPE(product.metadata) = 'OBJECT' THEN JSON_CONTAINS_PATH(product.metadata, 'one', '$.brand') END)
     sqlite: |-
@@ -5671,13 +5671,13 @@
 
 - id: json/key_reserved_word_has
   note: |-
-    has() of a JSON key that is a reserved word, update, on the lists of MySQL and SQLite. The key is written inside a quoted string or path, product.metadata ? 'update' or '$.update', and converts on every SQL dialect (SPEC.md, "Reserved words", "JSON keys"). On OpenSearch has() of a key of a JSON column fails with unsupported-dialect-feature whatever the key (json/json_has_field); update is not on its list. metadata.update is v2 on row 1 and JSON null on row 4, a key that is present, so rows 1 and 4 are selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words.
+    has() of a JSON key that is a reserved word, update, on the lists of MySQL and SQLite. The key is written inside a quoted string or path, product.metadata->'update' or '$.update', and converts on every SQL dialect (SPEC.md, "Reserved words", "JSON keys"). On OpenSearch has() of a key of a JSON column fails with unsupported-dialect-feature whatever the key (json/json_has_field); update is not on its list. metadata.update is v2 on row 1 and JSON null on row 4, a key that is present, so rows 1 and 4 are selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words. Before v0.33.0 the PostgreSQL form was product.metadata ? 'update' (SPEC.md, "JSON key chains", "has() where CEL fails").
   cel: has(product.metadata.update)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      product.metadata ? 'update'
+      product.metadata->'update' IS NOT NULL
     mysql: |-
       JSON_CONTAINS_PATH(product.metadata, 'one', '$.update')
     sqlite: |-
