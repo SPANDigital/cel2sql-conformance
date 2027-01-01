@@ -24,6 +24,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -321,18 +322,10 @@ func validate(root string) []string {
 					report("fixtures/datasets.yaml: %s row id %d: unknown column %q", name, id, col)
 				}
 			}
-			if v, ok := row[osRowKey]; ok {
-				override, isMap := v.(map[string]any)
-				if !isMap {
-					report("fixtures/datasets.yaml: %s row id %d: %s must be a map from columns to values", name, id, osRowKey)
-				}
-				for col := range override {
-					if t := types[col]; t != "json" && t != "jsonb" {
-						report("fixtures/datasets.yaml: %s row id %d: %s replaces %q, which is not a JSON column", name, id, osRowKey, col)
-					}
-				}
-			}
 		}
+	}
+	for _, problem := range osOverrideProblems(datasets) {
+		report("%s", problem)
 	}
 	for name, env := range envs {
 		validateColumnAliases(name, env, report)
@@ -678,6 +671,11 @@ func writeDDL(root string, verbose bool) error {
 	datasets, err := loadDatasets(root)
 	if err != nil {
 		return err
+	}
+	// Check the OpenSearch overrides before writing anything, so that a bad
+	// one leaves both fixture sets as they were.
+	if problems := osOverrideProblems(datasets); len(problems) > 0 {
+		return errors.New(strings.Join(problems, "\n"))
 	}
 	ddl, err := generateDDL(datasets)
 	if err != nil {

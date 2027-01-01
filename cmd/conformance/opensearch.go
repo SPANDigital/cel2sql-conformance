@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,6 +53,36 @@ import (
 // osRowKey is the key of a row of datasets.yaml that holds the values of its
 // OpenSearch document that differ from the row's own.
 const osRowKey = "opensearch"
+
+// osOverrideProblems checks the osRowKey of every row of datasets: it must be
+// a map, and may replace only JSON columns. `validate` reports the problems,
+// and `ddl` and generateOpenSearch refuse to write fixtures while there are
+// any, so that an override can never change an id or any other column.
+func osOverrideProblems(datasets map[string]dataset) []string {
+	var problems []string
+	for name, d := range datasets {
+		_, types := d.columns()
+		for i, row := range d.Rows {
+			v, ok := row[osRowKey]
+			if !ok {
+				continue
+			}
+			where := fmt.Sprintf("fixtures/datasets.yaml: %s row %d (id %v)", name, i+1, row["id"])
+			override, isMap := v.(map[string]any)
+			if !isMap {
+				problems = append(problems, fmt.Sprintf("%s: %s must be a map from columns to values", where, osRowKey))
+				continue
+			}
+			for col := range override {
+				if t := types[col]; t != "json" && t != "jsonb" {
+					problems = append(problems, fmt.Sprintf("%s: %s replaces %q, which is not a JSON column", where, osRowKey, col))
+				}
+			}
+		}
+	}
+	sort.Strings(problems)
+	return problems
+}
 
 // osRowValue returns the value of col in the OpenSearch document of row.
 func osRowValue(row map[string]any, col string) any {
@@ -232,6 +263,9 @@ const osFixtureDir = "opensearch"
 // generateOpenSearch returns the fixture files for OpenSearch, keyed by their
 // name under fixtures/opensearch.
 func generateOpenSearch(datasets map[string]dataset) (map[string]string, error) {
+	if problems := osOverrideProblems(datasets); len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "\n"))
+	}
 	out := map[string]string{}
 	for name, d := range datasets {
 		mapping, err := osMapping(d)
