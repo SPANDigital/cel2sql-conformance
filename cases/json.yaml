@@ -351,7 +351,7 @@
     bigquery: |-
       JSON_QUERY(product.metadata, '$.specs.color') IS NOT NULL
     spark: |-
-      array_contains(json_object_keys(get_json_object(product.metadata, '$.specs')), 'color')
+      map_contains_key(from_json(product.metadata, 'STRUCT<`specs`: MAP<STRING, STRING>>').`specs`, 'color')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -393,15 +393,15 @@
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT product.metadata ? 'brand'
+      NOT (CASE WHEN jsonb_typeof(product.metadata) = 'object' THEN product.metadata ? 'brand' END)
     mysql: |-
-      NOT JSON_CONTAINS_PATH(product.metadata, 'one', '$.brand')
+      NOT (CASE WHEN JSON_TYPE(product.metadata) = 'OBJECT' THEN JSON_CONTAINS_PATH(product.metadata, 'one', '$.brand') END)
     sqlite: |-
-      NOT json_type(product.metadata, '$.brand') IS NOT NULL
+      NOT (CASE WHEN json_type(product.metadata) = 'object' THEN json_type(product.metadata, '$.brand') IS NOT NULL END)
     duckdb: |-
-      NOT json_exists(product.metadata, '$.brand')
+      NOT (CASE WHEN json_type(product.metadata) = 'OBJECT' THEN json_exists(product.metadata, '$.brand') END)
     bigquery: |-
-      NOT JSON_QUERY(product.metadata, '$.brand') IS NOT NULL
+      NOT (CASE WHEN JSON_TYPE(product.metadata) = 'object' THEN JSON_QUERY(product.metadata, '$.brand') IS NOT NULL END)
     spark: |-
       NOT array_contains(json_object_keys(product.metadata), 'brand')
   error:
@@ -756,7 +756,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE JSON_QUERY(i, '$.sku.code') IS NOT NULL)
     spark: |-
-      exists(from_json(product.items, 'ARRAY<STRING>'), i -> array_contains(json_object_keys(get_json_object(i, '$.sku')), 'code'))
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> map_contains_key(from_json(i, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -782,7 +782,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE JSON_QUERY(p, '$.sku.code') IS NOT NULL)
     spark: |-
-      exists(from_json(product.parts, 'ARRAY<STRING>'), p -> array_contains(json_object_keys(get_json_object(p, '$.sku')), 'code'))
+      exists(from_json(product.parts, 'ARRAY<STRING>'), p -> map_contains_key(from_json(p, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -990,7 +990,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_QUERY(v, '$.sku.code') IS NOT NULL)
     spark: |-
-      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> map_contains_key(from_json(v, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1016,7 +1016,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE JSON_QUERY(v, '$.sku.code') IS NOT NULL)
     spark: |-
-      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
+      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> map_contains_key(from_json(v, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
