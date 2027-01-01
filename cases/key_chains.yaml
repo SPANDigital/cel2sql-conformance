@@ -526,7 +526,7 @@
 
 - id: key_chains/has_index_field
   note: |-
-    has() whose last step is a field, reached through an index, tests the path of has(tree.a.b) (SPEC.md, "JSON key chains"). In CEL the argument of has() ends in a field, so has(tree.a["b"]) is not CEL. Row 3 holds JSON null under a.b, which is present (SPEC.md, "Missing keys and JSON null", has() of a JSON null). Row 4 lacks b; row 5 lacks a, where CEL fails. On OpenSearch has() of a JSON key fails, since a JSON null is not indexed (SPEC.md, "OpenSearch", has()).
+    has() whose last step is a field, reached through an index, tests the path of has(tree.a.b) (SPEC.md, "JSON key chains"). In CEL the argument of has() ends in a field, so has(tree.a["b"]) is not CEL. Row 3 holds JSON null under a.b, which is present (SPEC.md, "Missing keys and JSON null", has() of a JSON null). Row 4 lacks b; row 5 lacks a, where CEL fails. On OpenSearch has() of a JSON key fails, since a JSON null is not indexed (SPEC.md, "OpenSearch", has()). From v0.33.0 the Spark form reads the parent with from_json from the root of the path, map_contains_key(from_json(...).`k`, 'f'): get_json_object strips the quotes of a string parent, so the old form read the string {"b":null} as an object and was true where CEL fails. The rows do not change (SPEC.md, "has() on BigQuery and Spark").
   cel: |-
     has(tree["a"].b)
   env: default
@@ -553,7 +553,7 @@
 
 - id: key_chains/has_field_index_field
   note: |-
-    has() over a field, an index and a field: the path of has(tree.a.c.d) (SPEC.md, "JSON key chains"). Row 2 holds JSON null under a.c.d, which is present; row 3's a.c is {}, and d is absent.
+    has() over a field, an index and a field: the path of has(tree.a.c.d) (SPEC.md, "JSON key chains"). Row 2 holds JSON null under a.c.d, which is present; row 3's a.c is {}, and d is absent. From v0.33.0 the Spark form reads the parent with from_json from the root of the path, map_contains_key(from_json(...).`k`, 'f'): get_json_object strips the quotes of a string parent, so the old form read the string {"b":null} as an object and was true where CEL fails. The rows do not change (SPEC.md, "has() on BigQuery and Spark").
   cel: |-
     has(tree.a["c"].d)
   env: default
@@ -580,7 +580,7 @@
 
 - id: key_chains/has_schema_index_field
   note: |-
-    has() over an index and a field on a jsonb column: jsonb_extract_path on PostgreSQL, as for has(product.tree.a.b) (SPEC.md, "JSON key chains"). Row 3 holds JSON null under a.b, which is present.
+    has() over an index and a field on a jsonb column: jsonb_extract_path on PostgreSQL, as for has(product.tree.a.b) (SPEC.md, "JSON key chains"). Row 3 holds JSON null under a.b, which is present. From v0.33.0 the Spark form reads the parent with from_json from the root of the path, map_contains_key(from_json(...).`k`, 'f'): get_json_object strips the quotes of a string parent, so the old form read the string {"b":null} as an object and was true where CEL fails. The rows do not change (SPEC.md, "has() on BigQuery and Spark").
   cel: |-
     has(product.tree["a"].b)
   env: product
@@ -607,7 +607,7 @@
 
 - id: key_chains/has_schema_metadata_index_field
   note: |-
-    has(product.metadata["specs"].color) is has(product.metadata.specs.color) (json/json_has_nested_field; SPEC.md, "JSON key chains"). Row 5 holds JSON null under specs.color, which is present.
+    has(product.metadata["specs"].color) is has(product.metadata.specs.color) (json/json_has_nested_field; SPEC.md, "JSON key chains"). Row 5 holds JSON null under specs.color, which is present. From v0.33.0 the Spark form reads the parent with from_json from the root of the path, map_contains_key(from_json(...).`k`, 'f'): get_json_object strips the quotes of a string parent, so the old form read the string {"b":null} as an object and was true where CEL fails. The rows do not change (SPEC.md, "has() on BigQuery and Spark").
   cel: |-
     has(product.metadata["specs"].color)
   env: product
@@ -634,7 +634,7 @@
 
 - id: key_chains/has_schema_json_column_index_field
   note: |-
-    has() over an index and a field on a json column: a chain of -> on PostgreSQL, since json has no jsonb_extract_path (json/json_has_field_json_column; SPEC.md, "JSON key chains"). Row 3 holds JSON null under a.b, which -> gives as the JSON value null, not SQL NULL.
+    has() over an index and a field on a json column: a chain of -> on PostgreSQL, since json has no jsonb_extract_path (json/json_has_field_json_column; SPEC.md, "JSON key chains"). Row 3 holds JSON null under a.b, which -> gives as the JSON value null, not SQL NULL. From v0.33.0 the Spark form reads the parent with from_json from the root of the path, map_contains_key(from_json(...).`k`, 'f'): get_json_object strips the quotes of a string parent, so the old form read the string {"b":null} as an object and was true where CEL fails. The rows do not change (SPEC.md, "has() on BigQuery and Spark").
   cel: |-
     has(product.tree_json["a"].b)
   env: product
@@ -661,7 +661,7 @@
 
 - id: key_chains/has_schema_json_column_index_index_field
   note: |-
-    has() over two keys by index and a field on a json column, three steps (SPEC.md, "JSON key chains"). Row 2 holds JSON null under a.c.d, which is present.
+    has() over two keys by index and a field on a json column, three steps (SPEC.md, "JSON key chains"). Row 2 holds JSON null under a.c.d, which is present. From v0.33.0 the Spark form reads the parent with from_json from the root of the path, map_contains_key(from_json(...).`k`, 'f'): get_json_object strips the quotes of a string parent, so the old form read the string {"b":null} as an object and was true where CEL fails. The rows do not change (SPEC.md, "has() on BigQuery and Spark").
   cel: |-
     has(product.tree_json["a"]["c"].d)
   env: product
