@@ -87,6 +87,33 @@ rows:
 	}
 }
 
+// A row's `opensearch` key gives the document, and the mapping, another
+// value for a JSON column, where the row's own would not map.
+func TestOpenSearchRowOverride(t *testing.T) {
+	files, err := generateOpenSearch(map[string]dataset{"t": mustDataset(t, `
+columns:
+  id: int
+  j: jsonb
+rows:
+  - { id: 1, j: { a: { b: x } } }
+  - { id: 2, j: { a: 5 }, opensearch: { j: {} } }
+`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"index":{"_id":"1","_index":"t"}}
+{"id":1,"j":{"a":{"b":"x"}}}
+{"index":{"_id":"2","_index":"t"}}
+{"id":2,"j":{}}
+`
+	if got := files["t.ndjson"]; got != want {
+		t.Errorf("bulk body\n%s\nwant\n%s", got, want)
+	}
+	if !strings.Contains(files["t.json"], `"b": {`) {
+		t.Errorf("mapping lost the object a.b:\n%s", files["t.json"])
+	}
+}
+
 func mustDataset(t *testing.T, src string) dataset {
 	t.Helper()
 	var d dataset

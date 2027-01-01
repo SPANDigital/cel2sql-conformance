@@ -314,8 +314,22 @@ func validate(root string) []string {
 			}
 			datasetIDs[name][id] = true
 			for col := range row {
+				if col == osRowKey {
+					continue
+				}
 				if _, ok := types[col]; !ok {
 					report("fixtures/datasets.yaml: %s row id %d: unknown column %q", name, id, col)
+				}
+			}
+			if v, ok := row[osRowKey]; ok {
+				override, isMap := v.(map[string]any)
+				if !isMap {
+					report("fixtures/datasets.yaml: %s row id %d: %s must be a map from columns to values", name, id, osRowKey)
+				}
+				for col := range override {
+					if t := types[col]; t != "json" && t != "jsonb" {
+						report("fixtures/datasets.yaml: %s row id %d: %s replaces %q, which is not a JSON column", name, id, osRowKey, col)
+					}
 				}
 			}
 		}

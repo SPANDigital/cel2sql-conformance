@@ -42,6 +42,26 @@ import (
 //
 // The mapping is strict, so a document with a field the generator did not
 // map is rejected rather than mapped dynamically.
+//
+// A row of datasets.yaml may carry the key `opensearch`, a map from JSON
+// columns to the values OpenSearch's document holds in their place, both for
+// the mapping and for the document. A key of a JSON column has one type in
+// the mapping, and a row whose value cannot take it (a number where other
+// rows hold an object) gives OpenSearch another value instead.
+
+// osRowKey is the key of a row of datasets.yaml that holds the values of its
+// OpenSearch document that differ from the row's own.
+const osRowKey = "opensearch"
+
+// osRowValue returns the value of col in the OpenSearch document of row.
+func osRowValue(row map[string]any, col string) any {
+	if override, ok := row[osRowKey].(map[string]any); ok {
+		if v, ok := override[col]; ok {
+			return v
+		}
+	}
+	return row[col]
+}
 
 var osScalarTypes = map[string]string{
 	"string": "keyword", "int": "long", "double": "double", "bool": "boolean", "bytes": "binary",
@@ -158,7 +178,7 @@ func osMapping(d dataset) (*osField, error) {
 		}
 		f := &osField{}
 		for _, row := range d.Rows {
-			if err := f.mergeJSON(row[col], number); err != nil {
+			if err := f.mergeJSON(osRowValue(row, col), number); err != nil {
 				return nil, fmt.Errorf("column %s, row id %v: %w", col, row["id"], err)
 			}
 		}
@@ -233,10 +253,11 @@ func generateOpenSearch(datasets map[string]dataset) (map[string]string, error) 
 		for _, row := range d.Rows {
 			doc := map[string]any{}
 			for _, col := range cols {
-				if row[col] == nil {
+				value := osRowValue(row, col)
+				if value == nil {
 					continue
 				}
-				v, err := osValue(types[col], row[col])
+				v, err := osValue(types[col], value)
 				if err != nil {
 					return nil, fmt.Errorf("dataset %s, row id %v, column %s: %w", name, row["id"], col, err)
 				}
