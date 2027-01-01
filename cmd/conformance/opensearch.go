@@ -303,17 +303,20 @@ func osRequest(client *http.Client, method, url, contentType string, body []byte
 	return resp.StatusCode, data, err
 }
 
-// osClusterSettings lifts the limit on script compilations. The SQL plugin
-// runs any condition it cannot turn into a query as a script, each a new one,
-// and the default limit (75 every 5 minutes) is less than the cases need.
-const osClusterSettings = `{"persistent":{"script.context.filter.max_compilations_rate":"10000/1m"}}`
+// osClusterSettings lifts two limits the self-check would pass. The SQL
+// plugin runs any condition it cannot turn into a query as a script, each a
+// new one, and the default limit on compilations (75 every 5 minutes) is less
+// than the cases need. And it opens a point in time for each query, kept
+// alive for a minute (3.5.0), where a node holds at most 300 by default, fewer
+// than the checks the self-check runs in a minute.
+const osClusterSettings = `{"persistent":{"script.context.filter.max_compilations_rate":"10000/1m","search.max_open_pit_context":10000}}`
 
 // loadOpenSearch recreates each index from the fixture files.
 func loadOpenSearch(client *http.Client, root, url string) error {
 	if status, body, err := osRequest(client, http.MethodPut, url+"/_cluster/settings", "application/json", []byte(osClusterSettings)); err != nil {
 		return err
 	} else if status != http.StatusOK {
-		return fmt.Errorf("setting the script compilation limit: %d %s", status, body)
+		return fmt.Errorf("setting the script compilation and point-in-time limits: %d %s", status, body)
 	}
 	files, err := filepath.Glob(filepath.Join(root, "fixtures", osFixtureDir, "*.json"))
 	if err != nil {
