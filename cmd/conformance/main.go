@@ -24,6 +24,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -314,11 +315,17 @@ func validate(root string) []string {
 			}
 			datasetIDs[name][id] = true
 			for col := range row {
+				if col == osRowKey {
+					continue
+				}
 				if _, ok := types[col]; !ok {
 					report("fixtures/datasets.yaml: %s row id %d: unknown column %q", name, id, col)
 				}
 			}
 		}
+	}
+	for _, problem := range osOverrideProblems(datasets) {
+		report("%s", problem)
 	}
 	for name, env := range envs {
 		validateColumnAliases(name, env, report)
@@ -664,6 +671,11 @@ func writeDDL(root string, verbose bool) error {
 	datasets, err := loadDatasets(root)
 	if err != nil {
 		return err
+	}
+	// Check the OpenSearch overrides before writing anything, so that a bad
+	// one leaves both fixture sets as they were.
+	if problems := osOverrideProblems(datasets); len(problems) > 0 {
+		return errors.New(strings.Join(problems, "\n"))
 	}
 	ddl, err := generateDDL(datasets)
 	if err != nil {

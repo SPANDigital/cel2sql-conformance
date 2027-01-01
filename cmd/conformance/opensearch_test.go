@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -87,6 +89,33 @@ rows:
 	}
 }
 
+// A row's `opensearch` key gives the document, and the mapping, another
+// value for a JSON column, where the row's own would not map.
+func TestOpenSearchRowOverride(t *testing.T) {
+	files, err := generateOpenSearch(map[string]dataset{"t": mustDataset(t, `
+columns:
+  id: int
+  j: jsonb
+rows:
+  - { id: 1, j: { a: { b: x } } }
+  - { id: 2, j: { a: 5 }, opensearch: { j: {} } }
+`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"index":{"_id":"1","_index":"t"}}
+{"id":1,"j":{"a":{"b":"x"}}}
+{"index":{"_id":"2","_index":"t"}}
+{"id":2,"j":{}}
+`
+	if got := files["t.ndjson"]; got != want {
+		t.Errorf("bulk body\n%s\nwant\n%s", got, want)
+	}
+	if !strings.Contains(files["t.json"], `"b": {`) {
+		t.Errorf("mapping lost the object a.b:\n%s", files["t.json"])
+	}
+}
+
 func mustDataset(t *testing.T, src string) dataset {
 	t.Helper()
 	var d dataset
@@ -164,5 +193,69 @@ func TestOnCurrentEngine(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: on the current engine %v, want %v", query, got, want)
 		}
+	}
+}
+
+func TestOpenSearchRowOverrideRejected(t *testing.T) {
+	for name, body := range map[string]string{
+		"not a JSON column": `
+columns:
+  id: int
+  j: jsonb
+rows:
+  - { id: 1, j: { a: 5 }, opensearch: { id: 7 } }
+`,
+		"unknown column": `
+columns:
+  id: int
+  j: jsonb
+rows:
+  - { id: 1, j: { a: 5 }, opensearch: { k: {} } }
+`,
+		"not a map": `
+columns:
+  id: int
+  j: jsonb
+rows:
+  - { id: 1, j: { a: 5 }, opensearch: [j] }
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			datasets := map[string]dataset{"t": mustDataset(t, body)}
+			if problems := osOverrideProblems(datasets); len(problems) != 1 {
+				t.Errorf("problems = %q, want one", problems)
+			}
+			if _, err := generateOpenSearch(datasets); err == nil {
+				t.Error("generateOpenSearch accepted the override")
+			}
+		})
+	}
+}
+
+func TestWriteDDLRejectsBadOverride(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "fixtures", "ddl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := `t:
+  columns:
+    id: int
+    j: jsonb
+  rows:
+    - { id: 1, j: { a: 5 }, opensearch: { id: 7 } }
+`
+	if err := os.WriteFile(filepath.Join(root, "fixtures", "datasets.yaml"), []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := writeDDL(root, false)
+	if err == nil || !strings.Contains(err.Error(), `replaces "id"`) {
+		t.Fatalf("writeDDL error = %v, want the override refused", err)
+	}
+	entries, _ := os.ReadDir(filepath.Join(root, "fixtures", "ddl"))
+	if len(entries) != 0 {
+		t.Errorf("writeDDL wrote %d files before refusing", len(entries))
+	}
+	if _, err := os.Stat(filepath.Join(root, "fixtures", osFixtureDir)); err == nil {
+		t.Error("writeDDL created the OpenSearch fixtures before refusing")
 	}
 }
