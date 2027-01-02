@@ -89,19 +89,30 @@ var columnNameLimit = map[string]int{
 	"mysql":      64,
 }
 
+// reservedColumns lists, per engine, the columns of the fixtures whose names
+// are reserved words of that engine (SPEC.md, "Reserved words"). The fixture
+// SQL writes names bare, as cel2sql does, so an engine's DDL leaves such a
+// column out; a case that reads it fails with invalid-field-name there. key
+// is reserved on MySQL, and names a column of SQLite's and DuckDB's json_each
+// (SPEC.md, "Columns of a loop source").
+var reservedColumns = map[string]map[string]bool{
+	"mysql": {"key": true},
+}
+
 // engineColumns returns the columns of d that engine can hold, in file order,
 // and the types of all of them.
 func engineColumns(engine string, d dataset) ([]string, map[string]string) {
 	cols, types := d.columns()
-	limit, ok := columnNameLimit[engine]
-	if !ok {
-		return cols, types
-	}
+	limit, hasLimit := columnNameLimit[engine]
 	kept := cols[:0:0]
 	for _, col := range cols {
-		if len(col) <= limit {
-			kept = append(kept, col)
+		if hasLimit && len(col) > limit {
+			continue
 		}
+		if reservedColumns[engine][col] {
+			continue
+		}
+		kept = append(kept, col)
 	}
 	return kept, types
 }
@@ -328,9 +339,48 @@ func bytesLiteral(engine string, b []byte) string {
 }
 
 func jsonLiteral(engine string, v any) (string, error) {
-	data, err := json.Marshal(v)
+	data, err := json.Marshal(decimalFloats(v))
 	if err != nil {
 		return "", err
 	}
 	return quote(engine, string(data)), nil
+}
+
+// wholeFloat is a float64 that marshals with a decimal point where
+// encoding/json would write a whole number as an integer: 1.0 stays 1.0, so
+// a fixture's JSON double is a double on each engine and not an integer
+// (MySQL's JSON_TYPE DOUBLE, SQLite's real, DuckDB's DOUBLE).
+type wholeFloat float64
+
+func (f wholeFloat) MarshalJSON() ([]byte, error) {
+	data, err := json.Marshal(float64(f))
+	if err != nil {
+		return nil, err
+	}
+	if !strings.ContainsAny(string(data), ".eE") {
+		data = append(data, '.', '0')
+	}
+	return data, nil
+}
+
+// decimalFloats returns v with every float64 inside it a wholeFloat.
+func decimalFloats(v any) any {
+	switch x := v.(type) {
+	case float64:
+		return wholeFloat(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = decimalFloats(e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = decimalFloats(e)
+		}
+		return out
+	default:
+		return v
+	}
 }
