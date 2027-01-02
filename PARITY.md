@@ -17,11 +17,11 @@ An implementation's own test run fails on any failure that is not listed as a ga
 
 | Implementation | Suite version | Pass | Gap | No capability | No dialect | Passing |
 |---|---|---:|---:|---:|---:|---:|
-| [Go](https://github.com/SPANDigital/cel2sql) | v0.33.0 | 5701 | 0 | 0 | 0 | 100% |
-| [Python](https://github.com/SPANDigital/pycel2sql) | v0.33.0 | 5687 | 0 | 14 | 0 | 100% |
-| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.33.0 | 5701 | 0 | 0 | 0 | 100% |
-| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.33.0 | 5701 | 0 | 0 | 0 | 100% |
-| [Rust](https://github.com/SPANDigital/cel2sql-rs) | v0.33.0 | 5687 | 0 | 14 | 0 | 100% |
+| [Go](https://github.com/SPANDigital/cel2sql) | v0.34.0 | 5701 | 0 | 0 | 0 | 100% |
+| [Python](https://github.com/SPANDigital/pycel2sql) | v0.34.0 | 5687 | 0 | 14 | 0 | 100% |
+| [Java](https://github.com/SPANDigital/cel2sql4j) | v0.34.0 | 5701 | 0 | 0 | 0 | 100% |
+| [.NET](https://github.com/SPANDigital/Cel2Sql.NET) | v0.34.0 | 5701 | 0 | 0 | 0 | 100% |
+| [Rust](https://github.com/SPANDigital/cel2sql-rs) | v0.34.0 | 5687 | 0 | 14 | 0 | 100% |
 
 The suite has 850 cases and 5701 units. "Passing" is the share of all units, so an implementation without a dialect or a capability is not credited for it.
 
