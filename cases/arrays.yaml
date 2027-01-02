@@ -368,7 +368,7 @@
 
 - id: arrays/size_concatenation_conditional_filter_branch
   note: |-
-    A conditional whose branch is a filter() of a list column, concatenated with a literal list. Rows 3 and 16 hold only unique: the filter() is empty and the size 1. On MySQL the filter() in the branch is COALESCE(..., JSON_ARRAY()), guarded in place, as it is for an operand of + (without it JSON_ARRAYAGG is NULL and rows 3 and 16 were not selected), and so it is on DuckDB; on PostgreSQL the NULL test of the conditional tests the list the filter() reads in its branch. Row 24's adult is NULL and row 28's string_list is NULL, and CEL fails on both (SPEC.md, "NULL lists in a concatenation").
+    A conditional whose branch is a filter() of a list column, concatenated with a literal list. Rows 3 and 16 hold only unique: the filter() is empty and the size 1. On MySQL the filter() in the branch is COALESCE(..., JSON_ARRAY()), guarded in place, as it is for an operand of + (without it JSON_ARRAYAGG is NULL and rows 3 and 16 were not selected), and so it is on DuckDB; on PostgreSQL the NULL test of the conditional tests the list the filter() reads in its branch. Row 24's adult is NULL and row 28's string_list is NULL, and CEL fails on both (SPEC.md, "NULL lists in a concatenation"). From v0.35.0 the columns of each loop source have names that no name read inside it can be, on MySQL (SPEC.md, "Columns of a loop source"); the rows are the same.
   cel: |-
     size((adult ? string_list.filter(x, x != "unique") : tags) + ["x"]) == 1
   env: default
@@ -376,7 +376,7 @@
     postgresql: |-
       CARDINALITY(CASE WHEN CASE adult WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN tags IS NOT NULL END THEN (CASE adult WHEN TRUE THEN ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'unique') WHEN FALSE THEN tags END) || ARRAY['x'] END) = 1
     mysql: |-
-      JSON_LENGTH(JSON_MERGE_PRESERVE(CASE adult WHEN TRUE THEN CASE WHEN string_list IS NOT NULL THEN COALESCE((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'unique')), JSON_ARRAY()) END WHEN FALSE THEN tags END, JSON_ARRAY('x'))) = 1
+      JSON_LENGTH(JSON_MERGE_PRESERVE(CASE adult WHEN TRUE THEN CASE WHEN string_list IS NOT NULL THEN COALESCE((SELECT JSON_ARRAYAGG(x.`$value`) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(`$value` TEXT PATH '$')) AS x WHERE NOT (x.`$value` <=> 'unique')), JSON_ARRAY()) END WHEN FALSE THEN tags END, JSON_ARRAY('x'))) = 1
     duckdb: |-
       array_length((CASE adult WHEN TRUE THEN CASE WHEN string_list IS NOT NULL THEN ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM 'unique') END WHEN FALSE THEN tags END) || ['x']) = 1
     bigquery: |-
