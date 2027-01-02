@@ -89,19 +89,30 @@ var columnNameLimit = map[string]int{
 	"mysql":      64,
 }
 
+// reservedColumns lists, per engine, the columns of the fixtures whose names
+// are reserved words of that engine (SPEC.md, "Reserved words"). The fixture
+// SQL writes names bare, as cel2sql does, so an engine's DDL leaves such a
+// column out; a case that reads it fails with invalid-field-name there. key
+// is reserved on MySQL, and names a column of SQLite's and DuckDB's json_each
+// (SPEC.md, "Columns of a loop source").
+var reservedColumns = map[string]map[string]bool{
+	"mysql": {"key": true},
+}
+
 // engineColumns returns the columns of d that engine can hold, in file order,
 // and the types of all of them.
 func engineColumns(engine string, d dataset) ([]string, map[string]string) {
 	cols, types := d.columns()
-	limit, ok := columnNameLimit[engine]
-	if !ok {
-		return cols, types
-	}
+	limit, hasLimit := columnNameLimit[engine]
 	kept := cols[:0:0]
 	for _, col := range cols {
-		if len(col) <= limit {
-			kept = append(kept, col)
+		if hasLimit && len(col) > limit {
+			continue
 		}
+		if reservedColumns[engine][col] {
+			continue
+		}
+		kept = append(kept, col)
 	}
 	return kept, types
 }

@@ -48,6 +48,17 @@
       "id": {
         "type": "long"
       },
+      "key": {
+        "type": "object",
+        "properties": {
+          "e": {
+            "type": "keyword"
+          },
+          "k": {
+            "type": "keyword"
+          }
+        }
+      },
       "labels": {
         "type": "keyword"
       },
@@ -214,6 +225,9 @@
           "grid": {
             "type": "keyword"
           },
+          "ix": {
+            "type": "double"
+          },
           "labels": {
             "type": "keyword"
           },
@@ -246,6 +260,9 @@
       },
       "updated_at": {
         "type": "date"
+      },
+      "value": {
+        "type": "keyword"
       }
     }
   },
