@@ -39,3 +39,21 @@ func TestDDLLeavesOutLongColumns(t *testing.T) {
 		}
 	}
 }
+
+// TestJSONLiteralKeepsDecimalPoint checks that a whole-valued double in a JSON
+// value keeps its decimal point, so 1.0 is a double on every engine, while an
+// int stays an int.
+func TestJSONLiteralKeepsDecimalPoint(t *testing.T) {
+	var v any
+	if err := yaml.Unmarshal([]byte("{a: [1.0, 1, 0.5, 1e19, 1e21, true, x]}"), &v); err != nil {
+		t.Fatal(err)
+	}
+	got, err := jsonLiteral("postgresql", v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `'{"a":[1.0,1,0.5,10000000000000000000.0,1e+21,true,"x"]}'`
+	if got != want {
+		t.Errorf("jsonLiteral = %s, want %s", got, want)
+	}
+}

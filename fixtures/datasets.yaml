@@ -183,7 +183,9 @@ people:
     # text of the value sought (SPEC.md, "JSON lists", "A value sought that is
     # not a string literal"): token is "1", "{}", "true", "1.0" and "1" on
     # rows 1 to 5, and mixed is [1], [{}], [true], [1.0], ["1"] and [null] on
-    # rows 1 to 6. NULL elsewhere. OpenSearch's documents hold no mixed, whose
+    # rows 1 to 6, 1.0 written with its decimal point in every DDL; also for
+    # loop elements compared with a value (SPEC.md, "JSON key chains"). NULL
+    # elsewhere. OpenSearch's documents hold no mixed, whose
     # elements have no one mapping.
     token: string
     mixed: jsonb

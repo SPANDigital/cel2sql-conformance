@@ -4775,6 +4775,172 @@
     dataset: people
     ids: [6]
 
+- id: key_chains/loop_mixed_equals_true
+  note: |-
+    A loop element compared with a value, over a dyn list holding one element of each JSON type on each row: mixed of people is [1], [{}], [true], [1.0], ["1"] and [null] on rows 1 to 6, NULL elsewhere, so a comparison that takes a bool for a number, a number for a bool, or a string for either, selects another row. SQLite's json_each gives true as 1: without the test of the type, value = 1 selects row 3 (3.51). In CEL a comparison with a value of another type is false, numbers of different types compare as numbers (1 == 1.0), and an ordering with another type fails (cel-go v0.33.4). The element is read as JSON and each comparison is made where its JSON type is the type of the other value (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Spark's ARRAY<STRING> reads 1, "1" and true as text, and Spark fails with unsupported-dialect-feature.
+  cel: mixed.exists(r, r == true)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(mixed) AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'boolean' THEN (r #>> '{}')::boolean = TRUE ELSE FALSE END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(mixed, '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) = 'BOOLEAN' THEN JSON_UNQUOTE(r.`$value`) = 'true' ELSE FALSE END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(mixed)) AS r WHERE CASE WHEN r."$type" IN ('true', 'false') THEN r."$type" = 'true' ELSE FALSE END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(mixed AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) = 'BOOLEAN' THEN (r->>'$')::BOOLEAN = TRUE ELSE FALSE END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(mixed)) AS r WHERE CASE WHEN JSON_TYPE(r) = 'boolean' THEN CAST(JSON_VALUE(r) AS BOOL) = TRUE ELSE FALSE END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: key_chains/loop_mixed_equals_true_negated
+  note: |-
+    A loop element compared with a value, over a dyn list holding one element of each JSON type on each row: mixed of people is [1], [{}], [true], [1.0], ["1"] and [null] on rows 1 to 6, NULL elsewhere, so a comparison that takes a bool for a number, a number for a bool, or a string for either, selects another row. In CEL a comparison with a value of another type is false, numbers of different types compare as numbers (1 == 1.0), and an ordering with another type fails (cel-go v0.33.4). The element is read as JSON and each comparison is made where its JSON type is the type of the other value (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Spark's ARRAY<STRING> reads 1, "1" and true as text, and Spark fails with unsupported-dialect-feature.
+  cel: '!mixed.exists(r, r == true)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN jsonb_typeof(r) = 'boolean' THEN (r #>> '{}')::boolean = TRUE ELSE FALSE END FROM jsonb_array_elements(mixed) AS r(r)) END)
+    mysql: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r.`$value`) = 'BOOLEAN' THEN JSON_UNQUOTE(r.`$value`) = 'true' ELSE FALSE END FROM JSON_TABLE(mixed, '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r) END)
+    sqlite: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN r."$type" IN ('true', 'false') THEN r."$type" = 'true' ELSE FALSE END FROM (SELECT value AS "$value", type AS "$type" FROM json_each(mixed)) AS r) END)
+    duckdb: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(r) = 'BOOLEAN' THEN (r->>'$')::BOOLEAN = TRUE ELSE FALSE END FROM UNNEST(CAST(mixed AS JSON[])) AS _t(r)) END)
+    bigquery: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r) = 'boolean' THEN CAST(JSON_VALUE(r) AS BOOL) = TRUE ELSE FALSE END FROM UNNEST(JSON_QUERY_ARRAY(mixed)) AS r) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 4, 5, 6]
+
+- id: key_chains/loop_mixed_equals_number
+  note: |-
+    A loop element compared with a value, over a dyn list holding one element of each JSON type on each row: mixed of people is [1], [{}], [true], [1.0], ["1"] and [null] on rows 1 to 6, NULL elsewhere, so a comparison that takes a bool for a number, a number for a bool, or a string for either, selects another row. Row 4 holds the double 1.0, written with its decimal point in every fixture. Without the test of the type, MySQL's JSON_UNQUOTE(...) + 0 and DuckDB's cast to DOUBLE read the string "1" of row 5 as 1, and SQLite's value = 1 selects true on row 3 (8.4; 1.4.5 and 1.5.6; 3.51). In CEL a comparison with a value of another type is false, numbers of different types compare as numbers (1 == 1.0), and an ordering with another type fails (cel-go v0.33.4). The element is read as JSON and each comparison is made where its JSON type is the type of the other value (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Spark's ARRAY<STRING> reads 1, "1" and true as text, and Spark fails with unsupported-dialect-feature.
+  cel: mixed.exists(r, r == 1)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(mixed) AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric = 1 ELSE FALSE END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(mixed, '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 = 1 ELSE FALSE END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(mixed)) AS r WHERE CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" = 1 ELSE FALSE END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(mixed AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE = 1 ELSE FALSE END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(mixed)) AS r WHERE CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) = 1 ELSE FALSE END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 4]
+
+- id: key_chains/loop_mixed_equals_number_negated
+  note: |-
+    A loop element compared with a value, over a dyn list holding one element of each JSON type on each row: mixed of people is [1], [{}], [true], [1.0], ["1"] and [null] on rows 1 to 6, NULL elsewhere, so a comparison that takes a bool for a number, a number for a bool, or a string for either, selects another row. In CEL a comparison with a value of another type is false, numbers of different types compare as numbers (1 == 1.0), and an ordering with another type fails (cel-go v0.33.4). The element is read as JSON and each comparison is made where its JSON type is the type of the other value (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Spark's ARRAY<STRING> reads 1, "1" and true as text, and Spark fails with unsupported-dialect-feature.
+  cel: '!mixed.exists(r, r == 1)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric = 1 ELSE FALSE END FROM jsonb_array_elements(mixed) AS r(r)) END)
+    mysql: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 = 1 ELSE FALSE END FROM JSON_TABLE(mixed, '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r) END)
+    sqlite: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" = 1 ELSE FALSE END FROM (SELECT value AS "$value", type AS "$type" FROM json_each(mixed)) AS r) END)
+    duckdb: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE = 1 ELSE FALSE END FROM UNNEST(CAST(mixed AS JSON[])) AS _t(r)) END)
+    bigquery: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) = 1 ELSE FALSE END FROM UNNEST(JSON_QUERY_ARRAY(mixed)) AS r) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3, 5, 6]
+
+- id: key_chains/loop_mixed_greater_number
+  note: |-
+    A loop element compared with a value, over a dyn list holding one element of each JSON type on each row: mixed of people is [1], [{}], [true], [1.0], ["1"] and [null] on rows 1 to 6, NULL elsewhere, so a comparison that takes a bool for a number, a number for a bool, or a string for either, selects another row. In CEL a comparison with a value of another type is false, numbers of different types compare as numbers (1 == 1.0), and an ordering with another type fails (cel-go v0.33.4). The element is read as JSON and each comparison is made where its JSON type is the type of the other value (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Spark's ARRAY<STRING> reads 1, "1" and true as text, and Spark fails with unsupported-dialect-feature.
+  cel: mixed.exists(r, r > 0)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(mixed) AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric > 0 END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(mixed, '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 > 0 END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(mixed)) AS r WHERE CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" > 0 END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(mixed AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE > 0 END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(mixed)) AS r WHERE CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) > 0 END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 4]
+
+- id: key_chains/loop_mixed_equals_null
+  note: |-
+    A loop element compared with a value, over a dyn list holding one element of each JSON type on each row: mixed of people is [1], [{}], [true], [1.0], ["1"] and [null] on rows 1 to 6, NULL elsewhere, so a comparison that takes a bool for a number, a number for a bool, or a string for either, selects another row. In CEL a comparison with a value of another type is false, numbers of different types compare as numbers (1 == 1.0), and an ordering with another type fails (cel-go v0.33.4). The element is read as JSON and each comparison is made where its JSON type is the type of the other value (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Spark's ARRAY<STRING> reads 1, "1" and true as text, and Spark fails with unsupported-dialect-feature.
+  cel: mixed.exists(r, r == null)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(mixed) AS r(r) WHERE jsonb_typeof(r) = 'null')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(mixed, '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE r.`$value` IS NULL) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(mixed)) AS r WHERE r."$type" = 'null')
+    duckdb: EXISTS (SELECT 1 FROM UNNEST(CAST(mixed AS JSON[])) AS _t(r) WHERE r IS NULL)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(mixed)) AS r WHERE JSON_TYPE(r) = 'null')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [6]
+
+- id: key_chains/loop_mixed_equals_null_negated
+  note: |-
+    A loop element compared with a value, over a dyn list holding one element of each JSON type on each row: mixed of people is [1], [{}], [true], [1.0], ["1"] and [null] on rows 1 to 6, NULL elsewhere, so a comparison that takes a bool for a number, a number for a bool, or a string for either, selects another row. In CEL a comparison with a value of another type is false, numbers of different types compare as numbers (1 == 1.0), and an ordering with another type fails (cel-go v0.33.4). The element is read as JSON and each comparison is made where its JSON type is the type of the other value (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Spark's ARRAY<STRING> reads 1, "1" and true as text, and Spark fails with unsupported-dialect-feature.
+  cel: '!mixed.exists(r, r == null)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT jsonb_typeof(r) = 'null' FROM jsonb_array_elements(mixed) AS r(r)) END)
+    mysql: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT r.`$value` IS NULL FROM JSON_TABLE(mixed, '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r) END)
+    sqlite: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT r."$type" = 'null' FROM (SELECT value AS "$value", type AS "$type" FROM json_each(mixed)) AS r) END)
+    duckdb: NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT r IS NULL FROM UNNEST(CAST(mixed AS JSON[])) AS _t(r)) END)
+    bigquery: |-
+      NOT (CASE WHEN mixed IS NOT NULL THEN TRUE IN (SELECT JSON_TYPE(r) = 'null' FROM UNNEST(JSON_QUERY_ARRAY(mixed)) AS r) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5]
+
 - id: key_chains/loop_element_equals_number_json_column
   note: |-
     A loop element compared with a value of another type. tree_json.rows of product holds objects on rows 1 to 4. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value"). On a json column PostgreSQL tests json_typeof(r). Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.

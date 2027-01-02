@@ -339,9 +339,48 @@ func bytesLiteral(engine string, b []byte) string {
 }
 
 func jsonLiteral(engine string, v any) (string, error) {
-	data, err := json.Marshal(v)
+	data, err := json.Marshal(decimalFloats(v))
 	if err != nil {
 		return "", err
 	}
 	return quote(engine, string(data)), nil
+}
+
+// wholeFloat is a float64 that marshals with a decimal point where
+// encoding/json would write a whole number as an integer: 1.0 stays 1.0, so
+// a fixture's JSON double is a double on each engine and not an integer
+// (MySQL's JSON_TYPE DOUBLE, SQLite's real, DuckDB's DOUBLE).
+type wholeFloat float64
+
+func (f wholeFloat) MarshalJSON() ([]byte, error) {
+	data, err := json.Marshal(float64(f))
+	if err != nil {
+		return nil, err
+	}
+	if !strings.ContainsAny(string(data), ".eE") {
+		data = append(data, '.', '0')
+	}
+	return data, nil
+}
+
+// decimalFloats returns v with every float64 inside it a wholeFloat.
+func decimalFloats(v any) any {
+	switch x := v.(type) {
+	case float64:
+		return wholeFloat(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = decimalFloats(e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = decimalFloats(e)
+		}
+		return out
+	default:
+		return v
+	}
 }
