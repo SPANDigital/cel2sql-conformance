@@ -4088,7 +4088,7 @@
 
 - id: key_chains/index_in
   note: |-
-    Membership in a dyn value read at a trailing list index: the read is guarded as any trailing index is, and the membership is the CASE on its JSON type of SPEC.md, "JSON lists", "Membership in a dyn value". Row 1's grid[1] is [c]. tree.grid of people is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; the other rows have none. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '"x"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, "JSON key chains", "An index reads only a list"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). Spark is not asserted: it reads a trailing index with get_json_object, which gives a string element holding JSON text as that text, as it gives a list, and from_json of the whole list fails where one element is of another type; the suite gives no form there. From v0.35.0 the columns of each loop source have names that no name read inside it can be, on SQLite and DuckDB (SPEC.md, "Columns of a loop source"); the rows are the same.
+    Membership in a dyn value read at a trailing list index: the read is guarded as any trailing index is, and the membership is the CASE on its JSON type of SPEC.md, "JSON lists", "Membership in a dyn value". Row 1's grid[1] is [c]. tree.grid of people is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; the other rows have none. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '"x"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, "JSON key chains", "An index reads only a list"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). Spark is not asserted: it reads a trailing index with get_json_object, which gives a string element holding JSON text as that text, as it gives a list, and from_json of the whole list fails where one element is of another type; the suite gives no form there. From v0.35.0 the columns of each loop source have names that no name read inside it can be, on SQLite and DuckDB (SPEC.md, "Columns of a loop source"); the rows are the same. From v0.35.0 Spark fails with unsupported-dialect-feature, where before the suite asserted nothing there (SPEC.md, "JSON key chains").
   cel: |-
     "c" in tree.grid[1]
   env: default
@@ -4104,11 +4104,9 @@
       CASE json_type((tree->'grid'->1)) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each((tree->'grid'->1))) WHERE json_extract_string("$value", '$') = 'c') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'grid'->1)), 'c') END
     bigquery: |-
       CASE JSON_TYPE(JSON_QUERY(tree, '$.grid[1]')) WHEN 'array' THEN 'c' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.grid[1]'))) WHEN 'object' THEN JSON_QUERY(tree, '$.grid[1]')['c'] IS NOT NULL END
-  unsupported:
-    spark: get_json_object gives a string element holding JSON text as that text, and the suite gives no form for membership in a value read at a trailing index.
   error:
     kind: unsupported-dialect-feature
-    dialects: [opensearch]
+    dialects: [spark, opensearch]
   rows:
     dataset: people
     ids: [1]
@@ -4500,6 +4498,590 @@
       NOT (CASE WHEN JSON_TYPE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END)]) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END)]) = 'x' END)
     spark: |-
       NOT (CASE WHEN is_variant_null(variant_get(parse_json(tree), concat('$.labels[', CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END, ']'))) THEN FALSE ELSE get_json_object(tree, concat('$.labels[', CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END, ']')) = 'x' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/loop_tree_exists_column_named_value
+  note: |-
+    A column named value read inside a comprehension. On PostgreSQL jsonb_array_elements(...) AS r names its column value, and on MySQL the JSON_TABLE column was value, so value in the predicate read the element; on SQLite and DuckDB json_each has a column value (16 and 17; 8.0 and 8.4; 3.51; 1.4.5, 1.5.6 and 2.0.0). From v0.35.0 the columns of json_each, of jsonb_array_elements and of JSON_TABLE have names that no name read inside them can be, and on SQLite a json_each whose argument reads a column of the same name as one of its own reads it through a derived table (SPEC.md, "Columns of a loop source").
+  cel: |-
+    tree.rows.exists(r, "q" in value)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE jsonb_typeof(value) WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(value))) WHEN 'object' THEN value->'q' IS NOT NULL END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE JSON_TYPE(value) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), value) WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(value)) END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE json_type(value) WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$value" = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$key" = 'q') END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE json_type(value) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(value)) WHERE json_extract_string("$value", '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys(value), 'q') END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE JSON_TYPE(value) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(value)) WHEN 'object' THEN value['q'] IS NOT NULL END)
+    spark: |-
+      exists(from_json(get_json_object(tree, '$.rows'), 'ARRAY<STRING>'), r -> CASE WHEN from_json(value, 'ARRAY<STRING>') IS NOT NULL THEN array_contains(from_json(value, 'ARRAY<STRING>'), 'q') ELSE map_contains_key(from_json(value, 'MAP<STRING, STRING>'), 'q') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3, 7]
+
+- id: key_chains/loop_element_equals_number
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value"). Before, the element was read as text, and r = 1 failed the query on PostgreSQL ("operator does not exist: text = integer"), where "1" on row 7 is a string; an unguarded (r #>> '{}')::numeric failed on an object ("invalid input syntax for type numeric"). Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: tree.rows.exists(r, r == 1)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric = 1 ELSE FALSE END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 = 1 ELSE FALSE END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" = 1 ELSE FALSE END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE = 1 ELSE FALSE END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) = 1 ELSE FALSE END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: key_chains/loop_element_equals_number_negated
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value").  Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: '!tree.rows.exists(r, r == 1)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN tree->'rows' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric = 1 ELSE FALSE END FROM jsonb_array_elements(tree->'rows') AS r(r)) END)
+    mysql: |-
+      NOT (CASE WHEN tree->'$.rows' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 = 1 ELSE FALSE END FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r) END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(tree, '$.rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" = 1 ELSE FALSE END FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r) END)
+    duckdb: |-
+      NOT (CASE WHEN (tree->'rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE = 1 ELSE FALSE END FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r)) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(tree, '$.rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) = 1 ELSE FALSE END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 8]
+
+- id: key_chains/loop_element_equals_number_or_has
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value").  Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: tree.rows.exists(r, r == 1 || has(r.a))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric = 1 ELSE FALSE END OR r->'a' IS NOT NULL)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 = 1 ELSE FALSE END OR JSON_CONTAINS_PATH(r.`$value`, 'one', '$.a')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" = 1 ELSE FALSE END OR CASE WHEN r."$type" = 'object' THEN json_type(r."$value", '$.a') IS NOT NULL END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE = 1 ELSE FALSE END OR json_exists(r, '$.a'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) = 1 ELSE FALSE END OR JSON_QUERY(r, '$.a') IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 7]
+
+- id: key_chains/loop_element_equals_string_or_in
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value"). The string "{}" of row 5 is equal, and the object {} of row 6 is not: read as text the two are alike. Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: |-
+    tree.rows.exists(r, r == "{}" || "q" in r)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'string' THEN (r #>> '{}') = '{}' ELSE FALSE END OR CASE jsonb_typeof(r) WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r))) WHEN 'object' THEN r->'q' IS NOT NULL END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) = 'STRING' THEN JSON_UNQUOTE(r.`$value`) = '{}' ELSE FALSE END OR CASE JSON_TYPE(r.`$value`) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), r.`$value`) WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(r.`$value`)) END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE WHEN r."$type" = 'text' THEN r."$value" = '{}' ELSE FALSE END OR CASE r."$type" WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(r."$value")) WHERE "$value" = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM json_each(r."$value")) WHERE "$key" = 'q') END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) = 'VARCHAR' THEN (r->>'$') = '{}' ELSE FALSE END OR CASE json_type(r) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(r)) WHERE json_extract_string("$value", '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys(r), 'q') END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE WHEN JSON_TYPE(r) = 'string' THEN JSON_VALUE(r) = '{}' ELSE FALSE END OR CASE JSON_TYPE(r) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(r)) WHEN 'object' THEN r['q'] IS NOT NULL END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [5]
+
+- id: key_chains/loop_element_not_equals_string_or_in
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value").  Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: |-
+    tree.rows.exists(r, r != "x" || "q" in r)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'string' THEN (r #>> '{}') != 'x' ELSE TRUE END OR CASE jsonb_typeof(r) WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r))) WHEN 'object' THEN r->'q' IS NOT NULL END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) = 'STRING' THEN JSON_UNQUOTE(r.`$value`) != 'x' ELSE TRUE END OR CASE JSON_TYPE(r.`$value`) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), r.`$value`) WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(r.`$value`)) END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE WHEN r."$type" = 'text' THEN r."$value" != 'x' ELSE TRUE END OR CASE r."$type" WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(r."$value")) WHERE "$value" = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM json_each(r."$value")) WHERE "$key" = 'q') END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) = 'VARCHAR' THEN (r->>'$') != 'x' ELSE TRUE END OR CASE json_type(r) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(r)) WHERE json_extract_string("$value", '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys(r), 'q') END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE WHEN JSON_TYPE(r) = 'string' THEN JSON_VALUE(r) != 'x' ELSE TRUE END OR CASE JSON_TYPE(r) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(r)) WHEN 'object' THEN r['q'] IS NOT NULL END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8]
+
+- id: key_chains/loop_element_greater_number
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value").  Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: tree.rows.exists(r, r > 3)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric > 3 END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 > 3 END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" > 3 END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE > 3 END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) > 3 END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: key_chains/loop_element_greater_number_negated
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value").  Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: '!tree.rows.exists(r, r > 3)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN tree->'rows' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN jsonb_typeof(r) = 'number' THEN (r #>> '{}')::numeric > 3 END FROM jsonb_array_elements(tree->'rows') AS r(r)) END)
+    mysql: |-
+      NOT (CASE WHEN tree->'$.rows' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 > 3 END FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r) END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(tree, '$.rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" > 3 END FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r) END)
+    duckdb: |-
+      NOT (CASE WHEN (tree->'rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE > 3 END FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r)) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(tree, '$.rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) > 3 END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/loop_element_equals_null_or_has
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value"). MySQL's JSON_TABLE and DuckDB's CAST(... AS JSON[]) give SQL NULL for a JSON null element (8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: tree.rows.exists(r, r == null || has(r.a))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE jsonb_typeof(r) = 'null' OR r->'a' IS NOT NULL)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE r.`$value` IS NULL OR JSON_CONTAINS_PATH(r.`$value`, 'one', '$.a')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE r."$type" = 'null' OR CASE WHEN r."$type" = 'object' THEN json_type(r."$value", '$.a') IS NOT NULL END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE r IS NULL OR json_exists(r, '$.a'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE JSON_TYPE(r) = 'null' OR JSON_QUERY(r, '$.a') IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 8]
+
+- id: key_chains/loop_element_equals_true
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value").  Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: tree.rows.exists(r, r == true)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'boolean' THEN (r #>> '{}')::boolean = TRUE ELSE FALSE END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) = 'BOOLEAN' THEN JSON_UNQUOTE(r.`$value`) = 'true' ELSE FALSE END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE WHEN r."$type" IN ('true', 'false') THEN r."$type" = 'true' ELSE FALSE END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) = 'BOOLEAN' THEN (r->>'$')::BOOLEAN = TRUE ELSE FALSE END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE WHEN JSON_TYPE(r) = 'boolean' THEN CAST(JSON_VALUE(r) AS BOOL) = TRUE ELSE FALSE END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: key_chains/loop_element_index_equals
+  note: |-
+    A loop element compared with a value of another type. tree.rows of people holds objects on rows 1 to 4, the string {} and the object {"a": {}} as text on row 5, [{}, [x, y]] on row 6, [1, 5, "1", true] on row 7 and [null] on row 8. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value"). An element used as a list is indexed where it is an array on PostgreSQL, MySQL and SQLite: PostgreSQL and MySQL read a scalar as a list of one, and SQLite's json_each gives a string element as its text, which json_extract fails on ("malformed JSON"). Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: |-
+    tree.rows.exists(r, r[0] == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r(r) WHERE CASE WHEN jsonb_typeof(r) = 'array' THEN r->>0 END = 'x')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) = 'ARRAY' THEN r.`$value`->>'$[0]' END = 'x') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.rows'))) AS r WHERE CASE WHEN r."$type" = 'array' THEN json_extract(r."$value", '$[0]') END = 'x')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE (r->>0) = 'x')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE JSON_VALUE(r, '$[0]') = 'x')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [6]
+
+- id: key_chains/loop_element_equals_number_json_column
+  note: |-
+    A loop element compared with a value of another type. tree_json.rows of product holds objects on rows 1 to 4. In CEL a comparison with a value of another type is false, never an error, and an ordering with another type fails (cel-go v0.33.4: "no such overload"). So the element is read as JSON, and each comparison is made where its JSON type is the type of the other value: CASE WHEN <type> THEN <comparison> ELSE FALSE END for ==, ELSE TRUE for !=, and no ELSE, NULL, for an ordering (SPEC.md, "JSON key chains", "Loop elements compared with a value"). On a json column PostgreSQL tests json_typeof(r). Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature.
+  cel: product.tree_json.rows.exists(r, r == 1 || has(r.a))
+  env: product
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.tree_json->'rows') AS r(r) WHERE CASE WHEN json_typeof(r) = 'number' THEN (r #>> '{}')::numeric = 1 ELSE FALSE END OR r->'a' IS NOT NULL)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.tree_json->>'$.rows', '$[*]' COLUMNS(`$value` JSON PATH '$')) AS r WHERE CASE WHEN JSON_TYPE(r.`$value`) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN JSON_UNQUOTE(r.`$value`) + 0 = 1 ELSE FALSE END OR JSON_CONTAINS_PATH(r.`$value`, 'one', '$.a')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(product.tree_json, '$.rows'))) AS r WHERE CASE WHEN r."$type" IN ('integer', 'real') THEN r."$value" = 1 ELSE FALSE END OR CASE WHEN r."$type" = 'object' THEN json_type(r."$value", '$.a') IS NOT NULL END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.tree_json->'rows' AS JSON[])) AS _t(r) WHERE CASE WHEN json_type(r) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN (r->>'$')::DOUBLE = 1 ELSE FALSE END OR json_exists(r, '$.a'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.tree_json, '$.rows'))) AS r WHERE CASE WHEN JSON_TYPE(r) = 'number' THEN CAST(JSON_VALUE(r) AS FLOAT64) = 1 ELSE FALSE END OR JSON_QUERY(r, '$.a') IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3, 4]
+
+- id: key_chains/paren_index_computed_json
+  note: |-
+    A computed index in parentheses gives the SQL of the index without them (SPEC.md, "JSON key chains", "Parentheses"); the SQL is that of key_chains/index_computed_json. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    (tree.rows[(tree.n)]).a.b == "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'rows'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END)->'a'->>'b' = 'r'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.rows[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, '].a.b'))) END = 'r'
+    sqlite: |-
+      json_extract(tree, '$.rows[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || '].a.b') = 'r'
+    duckdb: |-
+      (tree->'rows'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)->'a'->>'b') = 'r'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.rows')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)], '$.a.b') = 'r'
+    spark: |-
+      get_json_object(tree, concat('$.rows[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, '].a.b')) = 'r'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_computed_size
+  note: |-
+    size() of a value read at a computed index. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: size(tree.grid[tree.n]) == 1
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      jsonb_array_length(CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) = 1
+    mysql: |-
+      JSON_LENGTH(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) = 1
+    sqlite: |-
+      json_array_length(json_extract(tree, '$.grid[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']')) = 1
+    duckdb: |-
+      json_array_length((tree->'grid'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))) = 1
+    bigquery: |-
+      ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)])) = 1
+    spark: |-
+      array_size(from_json(get_json_object(tree, concat('$.grid[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, ']')), 'ARRAY<STRING>')) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_in
+  note: |-
+    Membership in a value read at a computed index. Spark fails with unsupported-dialect-feature, as for a literal trailing index (key_chains/index_in). tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    "c" in tree.grid[tree.n]
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) WHEN 'array' THEN 'c' = ANY(ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END))) WHEN 'object' THEN CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END->'c' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('c'), CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) WHEN 'OBJECT' THEN 'c' MEMBER OF(JSON_KEYS(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END)) END
+    sqlite: |-
+      CASE json_type(tree, '$.grid[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(json_extract(tree, '$.grid[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']'))) WHERE "$value" = 'c') WHEN 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM json_each(json_extract(tree, '$.grid[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']'))) WHERE "$key" = 'c') END
+    duckdb: |-
+      CASE json_type((tree->'grid'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each((tree->'grid'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)))) WHERE json_extract_string("$value", '$') = 'c') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'grid'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))), 'c') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) WHEN 'array' THEN 'c' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)])) WHEN 'object' THEN JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]['c'] IS NOT NULL END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_exists
+  note: |-
+    A comprehension over a value read at a computed index. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    tree.grid[tree.n].exists(g, g == "c")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) AS g(g) WHERE g = 'c')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END, '$[*]' COLUMNS(`$value` TEXT PATH '$')) AS g WHERE g.`$value` = 'c') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.grid[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']'))) AS g WHERE g."$value" = 'c')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST((tree->'grid'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)) AS VARCHAR[])) AS _t(g) WHERE g = 'c')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)])) AS g WHERE g = 'c')
+    spark: |-
+      exists(from_json(get_json_object(tree, concat('$.grid[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, ']')), 'ARRAY<STRING>'), g -> g = 'c')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_then_literal
+  note: |-
+    A literal index after a computed one: each list indexed is tested on PostgreSQL and MySQL, as for two literal indexes. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    tree.grid[tree.n][0] == "c"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END)) = 'array' THEN tree->'grid'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END)->>0 END = 'c'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']'))) = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, '][0]'))) END = 'c'
+    sqlite: |-
+      json_extract(tree, '$.grid[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || '][0]') = 'c'
+    duckdb: |-
+      (tree->'grid'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)->>0) = 'c'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)], '$[0]') = 'c'
+    spark: |-
+      get_json_object(tree, concat('$.grid[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, '][0]')) = 'c'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_literal_then_computed
+  note: |-
+    A computed index after a literal one. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    tree.grid[0][tree.n] == "b"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->0) = 'array' THEN tree->'grid'->0->>(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END = 'b'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(tree->'$.grid[0]') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.grid[0][', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']'))) END = 'b'
+    sqlite: |-
+      json_extract(tree, '$.grid[0][' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') = 'b'
+    duckdb: |-
+      (tree->'grid'->0->>(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)) = 'b'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.grid[0]')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) = 'b'
+    spark: |-
+      get_json_object(tree, concat('$.grid[0][', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, ']')) = 'b'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_dyn_int
+  note: |-
+    dyn() of an int index is the int index (cel-go v0.33.4 selects row 1, whose age is 30). tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    tree.grid[dyn(age - 29)][0] == "c"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->(CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN CAST(age - 29 AS INTEGER) END)) = 'array' THEN tree->'grid'->(CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN CAST(age - 29 AS INTEGER) END)->>0 END = 'c'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END, ']'))) = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END, '][0]'))) END = 'c'
+    sqlite: |-
+      json_extract(tree, '$.grid[' || (CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END) || '][0]') = 'c'
+    duckdb: |-
+      (tree->'grid'->(CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END)->>0) = 'c'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END)], '$[0]') = 'c'
+    spark: |-
+      get_json_object(tree, concat('$.grid[', CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END, '][0]')) = 'c'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_double
+  note: |-
+    A double index into a dyn list is accepted where it is a whole number (cel-go v0.33.4 selects row 1, whose age is 30), and is made an int as a JSON number is. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    tree.grid[double(age - 29)][0] == "c"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->(CASE WHEN CAST(age - 29 AS DOUBLE PRECISION) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS DOUBLE PRECISION) = FLOOR(CAST(age - 29 AS DOUBLE PRECISION)) THEN CAST(CAST(age - 29 AS DOUBLE PRECISION) AS INTEGER) END)) = 'array' THEN tree->'grid'->(CASE WHEN CAST(age - 29 AS DOUBLE PRECISION) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS DOUBLE PRECISION) = FLOOR(CAST(age - 29 AS DOUBLE PRECISION)) THEN CAST(CAST(age - 29 AS DOUBLE PRECISION) AS INTEGER) END)->>0 END = 'c'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN CAST(age - 29 AS DOUBLE) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS DOUBLE) = FLOOR(CAST(age - 29 AS DOUBLE)) THEN CAST(CAST(age - 29 AS DOUBLE) AS SIGNED) END, ']'))) = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.grid[', CASE WHEN CAST(age - 29 AS DOUBLE) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS DOUBLE) = FLOOR(CAST(age - 29 AS DOUBLE)) THEN CAST(CAST(age - 29 AS DOUBLE) AS SIGNED) END, '][0]'))) END = 'c'
+    sqlite: |-
+      json_extract(tree, '$.grid[' || (CASE WHEN CAST(age - 29 AS REAL) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS REAL) = FLOOR(CAST(age - 29 AS REAL)) THEN CAST(CAST(age - 29 AS REAL) AS INTEGER) END) || '][0]') = 'c'
+    duckdb: |-
+      (tree->'grid'->(CASE WHEN CAST(age - 29 AS DOUBLE) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS DOUBLE) = FLOOR(CAST(age - 29 AS DOUBLE)) THEN CAST(CAST(age - 29 AS DOUBLE) AS INTEGER) END)->>0) = 'c'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.grid')[SAFE_OFFSET(CASE WHEN CAST(age - 29 AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS FLOAT64) = FLOOR(CAST(age - 29 AS FLOAT64)) THEN CAST(CAST(age - 29 AS FLOAT64) AS INT64) END)], '$[0]') = 'c'
+    spark: |-
+      get_json_object(tree, concat('$.grid[', CASE WHEN CAST(age - 29 AS DOUBLE) BETWEEN 0 AND 2147483647 AND CAST(age - 29 AS DOUBLE) = FLOOR(CAST(age - 29 AS DOUBLE)) THEN CAST(CAST(age - 29 AS DOUBLE) AS INT) END, '][0]')) = 'c'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_through_computed
+  note: |-
+    An index read through another computed index: the inner read is the JSON number tested and made an int. On Spark from_json(..., 'ARRAY<DOUBLE>') fails the query on 3.5.3 where an element is a string (_LEGACY_ERROR_TEMP_2133), and Spark fails with unsupported-dialect-feature. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    tree.grid[0][tree.ix[tree.n]] == "a"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->0) = 'array' THEN tree->'grid'->0->>(CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(tree->'ix') = 'array' THEN tree->'ix'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) = 'number' THEN CASE WHEN ((CASE WHEN jsonb_typeof(tree->'ix') = 'array' THEN tree->'ix'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) #>> '{}')::numeric BETWEEN 0 AND 2147483647 AND ((CASE WHEN jsonb_typeof(tree->'ix') = 'array' THEN tree->'ix'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) #>> '{}')::numeric = FLOOR(((CASE WHEN jsonb_typeof(tree->'ix') = 'array' THEN tree->'ix'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) #>> '{}')::numeric) THEN CAST(((CASE WHEN jsonb_typeof(tree->'ix') = 'array' THEN tree->'ix'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) #>> '{}')::numeric AS INTEGER) END END) END = 'a'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(tree->'$.grid[0]') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.grid[0][', CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.ix') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.ix[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN JSON_UNQUOTE(CASE WHEN JSON_TYPE(tree->'$.ix') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.ix[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) + 0 BETWEEN 0 AND 2147483647 AND JSON_UNQUOTE(CASE WHEN JSON_TYPE(tree->'$.ix') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.ix[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) + 0 = FLOOR(JSON_UNQUOTE(CASE WHEN JSON_TYPE(tree->'$.ix') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.ix[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) + 0) THEN CAST(JSON_UNQUOTE(CASE WHEN JSON_TYPE(tree->'$.ix') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.ix[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) + 0 AS SIGNED) END END, ']'))) END = 'a'
+    sqlite: |-
+      json_extract(tree, '$.grid[0][' || (CASE WHEN json_type(tree, '$.ix[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.ix[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.ix[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') = FLOOR(json_extract(tree, '$.ix[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']')) THEN CAST(json_extract(tree, '$.ix[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') AS INTEGER) END END) || ']') = 'a'
+    duckdb: |-
+      (tree->'grid'->0->>(CASE WHEN json_type((tree->'ix'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))) IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->'ix'->>(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->'ix'->>(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))::DOUBLE = FLOOR((tree->'ix'->>(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))::DOUBLE) THEN CAST((tree->'ix'->>(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))::DOUBLE AS INTEGER) END END)) = 'a'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.grid[0]')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY_ARRAY(tree, '$.ix')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) = 'number' THEN CASE WHEN CAST(JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.ix')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.ix')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) AS FLOAT64) = FLOOR(CAST(JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.ix')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.ix')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) AS FLOAT64) AS INT64) END END)]) = 'a'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/not_has_index_negative_literal
+  note: |-
+    has() through a literal index that reads nothing: the read is NULL, and the guard of has() is kept around it (SPEC.md, "JSON key chains", "List indexes that read nothing"; cel-go: "index out of bounds: -1"). tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: '!has(tree.rows[-1].a)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(NULL) = 'object' THEN NULL IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'OBJECT' THEN NULL IS NOT NULL END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(NULL) = 'object' THEN NULL IS NOT NULL END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(NULL) = 'OBJECT' THEN NULL IS NOT NULL END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'object' THEN NULL IS NOT NULL END)
+    spark: NOT (CASE WHEN NULL IS NOT NULL THEN NULL IS NOT NULL END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_then_key_no_guard
+  note: |-
+    A key after a list index needs no test of the list on PostgreSQL: a key finds nothing in a scalar read as a list of one. On MySQL the list is tested, as for any index with more steps after it (SPEC.md, "JSON key chains"). cel-go fails on every row: labels[0] is a string or missing, and on row 7 labels is an object ("no such key: 0"). tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8; tree.grid is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; tree.ix is [1, 0] on row 1. A computed index is made an int where CEL accepts it, and NULL elsewhere (SPEC.md, "Computed list indexes").
+  cel: |-
+    tree.labels[0].a != "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'labels'->0->'a') = 'null' THEN TRUE ELSE tree->'labels'->0->>'a' != 'x' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN tree->'$.labels[0].a' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN tree->>'$.labels[0].a' END != 'x' END
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.labels[0].a') = 'null' THEN TRUE ELSE json_extract(tree, '$.labels[0].a') != 'x' END
+    duckdb: |-
+      CASE WHEN json_type((tree->'labels'->0->'a')) = 'NULL' THEN TRUE ELSE (tree->'labels'->0->>'a') != 'x' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.labels[0].a')) = 'null' THEN TRUE ELSE JSON_VALUE(tree, '$.labels[0].a') != 'x' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.labels[0].a')) THEN TRUE ELSE get_json_object(tree, '$.labels[0].a') != 'x' END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]

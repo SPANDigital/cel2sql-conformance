@@ -5853,3 +5853,232 @@
   rows:
     dataset: people
     ids: [3]
+
+- id: json/json_column_named_value_membership
+  note: |-
+    Membership in a JSON column named value, a name json_each gives one of its own columns. value of people is [q, z], [z], {q: x}, {q: x}, [x] and [null, x] on rows 1, 2, 3, 7, 8 and 29, NULL elsewhere. On SQLite json_each(value) reads its own hidden column value, not the column of the table, since the arguments of a table-valued function are constraints on its hidden columns, and selected no row (3.51). From v0.35.0 the columns of json_each, of jsonb_array_elements and of JSON_TABLE have names that no name read inside them can be, and on SQLite a json_each whose argument reads a column of the same name as one of its own reads it through a derived table (SPEC.md, "Columns of a loop source").
+  cel: |-
+    "q" in value
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(value) WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(value))) WHEN 'object' THEN value->'q' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(value) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), value) WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(value)) END
+    sqlite: |-
+      CASE json_type(value) WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$value" = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$key" = 'q') END
+    duckdb: |-
+      CASE json_type(value) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(value)) WHERE json_extract_string("$value", '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys(value), 'q') END
+    bigquery: |-
+      CASE JSON_TYPE(value) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(value)) WHEN 'object' THEN value['q'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(value, 'ARRAY<STRING>') IS NOT NULL THEN array_contains(from_json(value, 'ARRAY<STRING>'), 'q') ELSE map_contains_key(from_json(value, 'MAP<STRING, STRING>'), 'q') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3, 7]
+
+- id: json/json_column_named_key_in_map
+  note: |-
+    A value read from a JSON column named key, a name json_each gives one of its own columns, sought in a map. key of people is {k: title, e: a}, {k: nope, e: b}, {k: qualify, e: a} and {k: title, e: a} on rows 1, 2, 3 and 7. On SQLite, in EXISTS (SELECT 1 FROM json_each(page) WHERE key = json_extract(key, '$.k')) both keys are json_each's, and every row with a page was selected (3.51). From v0.35.0 the columns of json_each, of jsonb_array_elements and of JSON_TABLE have names that no name read inside them can be, and on SQLite a json_each whose argument reads a column of the same name as one of its own reads it through a derived table (SPEC.md, "Columns of a loop source"). key is a reserved word of MySQL (SPEC.md, "Reserved words").
+  cel: key.k in page
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(page) = 'object' THEN page->(key->>'k') IS NOT NULL END
+    sqlite: |-
+      CASE WHEN json_type(page) = 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM json_each(page)) WHERE "$key" = json_extract(key, '$.k')) END
+    duckdb: |-
+      CASE WHEN json_type(page) = 'OBJECT' THEN list_contains(json_keys(page), (key->>'k')) END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(page) = 'object' THEN page[JSON_VALUE(key, '$.k')] IS NOT NULL END
+    spark: |-
+      map_contains_key(from_json(page, 'MAP<STRING, STRING>'), get_json_object(key, '$.k'))
+  error:
+    kind: invalid-field-name
+    dialects: [mysql]
+  rows:
+    dataset: people
+    ids: [1, 3]
+  unsupported:
+    opensearch: |-
+      A case has one kind of error, and this one asserts MySQL's invalid-field-name. OpenSearch has no membership in a JSON value, which fails with unsupported-dialect-feature (json/json_map_key_membership).
+
+- id: json/json_null_column_in_dyn_value
+  note: |-
+    A string column sought in a dyn JSON value. mark of people is NULL on rows 7 to 29, CEL's null; value is [q, z], [z], {q: x}, {q: x}, [x] and [null, x] on rows 1, 2, 3, 7, 8 and 29. In CEL null in [null, "x"] is true, and null sought in a map is false (cel-go v0.33.4: dyn(null) in {"a": 1} is false, and mark in page with mark null is false, not an error). The list branch compares the JSON values, null with null: PostgreSQL value @> jsonb_build_array(mark), which matches no value of another type ([1.0] @> [1] is true, ["1"] @> [1] false), MySQL JSON_OVERLAPS(JSON_ARRAY(mark), value), which is true for [null] (8.0 and 8.4), and IS / IS NOT DISTINCT FROM on SQLite and DuckDB. Away from the top the object branch of PostgreSQL, MySQL, DuckDB and BigQuery is FALSE where the column is NULL, as in a literal list (SPEC.md, "JSON lists", "Membership in a dyn value"). Spark's array_contains and map_contains_key are NULL for a NULL value sought (3.5.3 and 4.3.0), and Spark fails with unsupported-dialect-feature.
+  cel: mark in value
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(value) WHEN 'array' THEN value @> jsonb_build_array(mark) WHEN 'object' THEN value->mark IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(value) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY(mark), value) WHEN 'OBJECT' THEN mark MEMBER OF(JSON_KEYS(value)) END
+    sqlite: |-
+      CASE json_type(value) WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$value" IS mark) WHEN 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$key" = mark) END
+    duckdb: |-
+      CASE json_type(value) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(value)) WHERE json_extract_string("$value", '$') IS NOT DISTINCT FROM mark) WHEN 'OBJECT' THEN list_contains(json_keys(value), mark) END
+    bigquery: |-
+      CASE JSON_TYPE(value) WHEN 'array' THEN EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(value)) AS `$value` WHERE CASE WHEN JSON_TYPE(`$value`) = 'null' THEN mark IS NULL WHEN JSON_TYPE(`$value`) = 'string' THEN JSON_VALUE(`$value`) = mark ELSE FALSE END) WHEN 'object' THEN value[mark] IS NOT NULL END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [29]
+
+- id: json/json_null_column_in_dyn_value_negated
+  note: |-
+    A string column sought in a dyn JSON value. mark of people is NULL on rows 7 to 29, CEL's null; value is [q, z], [z], {q: x}, {q: x}, [x] and [null, x] on rows 1, 2, 3, 7, 8 and 29. In CEL null in [null, "x"] is true, and null sought in a map is false (cel-go v0.33.4: dyn(null) in {"a": 1} is false, and mark in page with mark null is false, not an error). The list branch compares the JSON values, null with null: PostgreSQL value @> jsonb_build_array(mark), which matches no value of another type ([1.0] @> [1] is true, ["1"] @> [1] false), MySQL JSON_OVERLAPS(JSON_ARRAY(mark), value), which is true for [null] (8.0 and 8.4), and IS / IS NOT DISTINCT FROM on SQLite and DuckDB. Away from the top the object branch of PostgreSQL, MySQL, DuckDB and BigQuery is FALSE where the column is NULL, as in a literal list (SPEC.md, "JSON lists", "Membership in a dyn value"). Spark's array_contains and map_contains_key are NULL for a NULL value sought (3.5.3 and 4.3.0), and Spark fails with unsupported-dialect-feature.
+  cel: '!(mark in value)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE jsonb_typeof(value) WHEN 'array' THEN value @> jsonb_build_array(mark) WHEN 'object' THEN CASE WHEN mark IS NULL THEN FALSE ELSE value->mark IS NOT NULL END END)
+    mysql: |-
+      NOT (CASE JSON_TYPE(value) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY(mark), value) WHEN 'OBJECT' THEN CASE WHEN mark IS NULL THEN FALSE ELSE mark MEMBER OF(JSON_KEYS(value)) END END)
+    sqlite: |-
+      NOT (CASE json_type(value) WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$value" IS mark) WHEN 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM (SELECT value AS "$json"), json_each("$json")) WHERE "$key" = mark) END)
+    duckdb: |-
+      NOT (CASE json_type(value) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each(value)) WHERE json_extract_string("$value", '$') IS NOT DISTINCT FROM mark) WHEN 'OBJECT' THEN CASE WHEN mark IS NULL THEN FALSE ELSE list_contains(json_keys(value), mark) END END)
+    bigquery: |-
+      NOT (CASE JSON_TYPE(value) WHEN 'array' THEN EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(value)) AS `$value` WHERE CASE WHEN JSON_TYPE(`$value`) = 'null' THEN mark IS NULL WHEN JSON_TYPE(`$value`) = 'string' THEN JSON_VALUE(`$value`) = mark ELSE FALSE END) WHEN 'object' THEN CASE WHEN mark IS NULL THEN FALSE ELSE value[mark] IS NOT NULL END END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 7, 8]
+
+- id: json/json_null_column_in_map_negated
+  note: |-
+    A NULL string column sought in a map held in JSON: in CEL null sought in a map is false, not an error (cel-go v0.33.4: mark in page selects no row, and !(mark in page) every row). page is an object on every row of people; mark is NULL on rows 7 to 29. PostgreSQL's page->NULL, MySQL's NULL MEMBER OF, DuckDB's list_contains(..., NULL), BigQuery's subscript and Spark's map_contains_key(..., NULL) are NULL (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0), so the membership is FALSE where the column is NULL, as in a literal list; SQLite's EXISTS is false already (SPEC.md, "JSON lists", "Membership in a dyn value").
+  cel: '!(mark in page)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(page) = 'object' THEN CASE WHEN mark IS NULL THEN FALSE ELSE page->mark IS NOT NULL END END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(page) = 'OBJECT' THEN CASE WHEN mark IS NULL THEN FALSE ELSE mark MEMBER OF(JSON_KEYS(page)) END END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(page) = 'object' THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM json_each(page)) WHERE "$key" = mark) END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(page) = 'OBJECT' THEN CASE WHEN mark IS NULL THEN FALSE ELSE list_contains(json_keys(page), mark) END END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(page) = 'object' THEN CASE WHEN mark IS NULL THEN FALSE ELSE page[mark] IS NOT NULL END END)
+    spark: |-
+      NOT (CASE WHEN from_json(page, 'MAP<STRING, STRING>') IS NOT NULL THEN CASE WHEN mark IS NULL THEN FALSE ELSE map_contains_key(from_json(page, 'MAP<STRING, STRING>'), mark) END END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: json/json_failing_index_in_map_negated
+  note: |-
+    A value sought in a map that fails in CEL where its SQL is NULL: an index past the end of a list (cel-go: "index out of bounds: 999"). The membership must be NULL there, never FALSE, so the negation selects no row CEL fails on. MySQL's MEMBER OF, DuckDB's list_contains and Spark's map_contains_key are NULL for a NULL value sought; IS NOT NULL on PostgreSQL's -> and BigQuery's subscript, and SQLite's EXISTS, are false, and there the guard of the map tests the value sought too: without it PostgreSQL selected every row (16 and 17) (SPEC.md, "JSON lists", "Membership in a dyn value").
+  cel: '!(string_list[999] in page)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(page) = 'object' AND string_list[1000] IS NOT NULL THEN page->(string_list[1000]) IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(page) = 'OBJECT' THEN string_list->>'$[999]' MEMBER OF(JSON_KEYS(page)) END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(page) = 'object' AND json_extract(string_list, '$[999]') IS NOT NULL THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM json_each(page)) WHERE "$key" = json_extract(string_list, '$[999]')) END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(page) = 'OBJECT' THEN list_contains(json_keys(page), string_list[1000]) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(page) = 'object' AND string_list[SAFE_OFFSET(999)] IS NOT NULL THEN page[string_list[SAFE_OFFSET(999)]] IS NOT NULL END)
+    spark: |-
+      NOT (map_contains_key(from_json(page, 'MAP<STRING, STRING>'), get(string_list, 999)))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: json/json_failing_concat_in_map_negated
+  note: |-
+    A value sought in a map that fails in CEL where its SQL is NULL: a concatenation with a NULL column (cel-go on row 29, whose name is NULL: "no such overload: _+_"). The membership must be NULL there, never FALSE, so the negation selects no row CEL fails on. MySQL's MEMBER OF, DuckDB's list_contains and Spark's map_contains_key are NULL for a NULL value sought; IS NOT NULL on PostgreSQL's -> and BigQuery's subscript, and SQLite's EXISTS, are false, and there the guard of the map tests the value sought too: without it PostgreSQL selected every row (16 and 17) (SPEC.md, "JSON lists", "Membership in a dyn value").
+  cel: |-
+    !((name + "x") in page)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(page) = 'object' AND name || 'x' IS NOT NULL THEN page->(name || 'x') IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(page) = 'OBJECT' THEN CONCAT(name, 'x') MEMBER OF(JSON_KEYS(page)) END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(page) = 'object' AND name || 'x' IS NOT NULL THEN EXISTS (SELECT 1 FROM (SELECT key AS "$key" FROM json_each(page)) WHERE "$key" = name || 'x') END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(page) = 'OBJECT' THEN list_contains(json_keys(page), name || 'x') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(page) = 'object' AND name || 'x' IS NOT NULL THEN page[name || 'x'] IS NOT NULL END)
+    spark: |-
+      NOT (map_contains_key(from_json(page, 'MAP<STRING, STRING>'), concat(name, 'x')))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+
+- id: json/json_number_in_dyn_value
+  note: |-
+    A number sought in a dyn JSON value. tree.labels of people is [p, q], [], [q] on rows 1 to 3, the object {a: x} on row 7 and the string b on row 8. In CEL a number equals no string, and a number sought in a map with string keys is false (cel-go v0.33.4: dyn(1) in ["1"] and dyn(1) in {"1": true} are false, dyn(1) in [1.0] true); on the string CEL fails. The list branch matches numbers only: PostgreSQL @> jsonb_build_array(1), MySQL JSON_OVERLAPS(JSON_ARRAY(1), X), which is false for ["1"] (8.4), and a test of the JSON type on SQLite, DuckDB and BigQuery; SQLite reads true as 1. The object branch is FALSE. Before, 1 = ANY(ARRAY(SELECT jsonb_array_elements_text(...))) failed the query on PostgreSQL ("operator does not exist: integer = text"). Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature (SPEC.md, "JSON lists", "Membership in a dyn value").
+  cel: 1 in tree.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN tree->'labels' @> jsonb_build_array(1) WHEN 'object' THEN FALSE END
+    mysql: |-
+      CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY(1), tree->'$.labels') WHEN 'OBJECT' THEN FALSE END
+    sqlite: |-
+      CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.labels'))) WHERE "$type" IN ('integer', 'real') AND "$value" = 1) WHEN 'object' THEN FALSE END
+    duckdb: |-
+      CASE json_type((tree->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each((tree->'labels'))) WHERE CASE WHEN json_type("$value") IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN ("$value"->>'$')::DOUBLE = 1 ELSE FALSE END) WHEN 'OBJECT' THEN FALSE END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.labels'))) AS `$value` WHERE CASE WHEN JSON_TYPE(`$value`) = 'number' THEN CAST(JSON_VALUE(`$value`) AS FLOAT64) = 1 ELSE FALSE END) WHEN 'object' THEN FALSE END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: json/json_number_in_dyn_value_negated
+  note: |-
+    A number sought in a dyn JSON value. tree.labels of people is [p, q], [], [q] on rows 1 to 3, the object {a: x} on row 7 and the string b on row 8. In CEL a number equals no string, and a number sought in a map with string keys is false (cel-go v0.33.4: dyn(1) in ["1"] and dyn(1) in {"1": true} are false, dyn(1) in [1.0] true); on the string CEL fails. The list branch matches numbers only: PostgreSQL @> jsonb_build_array(1), MySQL JSON_OVERLAPS(JSON_ARRAY(1), X), which is false for ["1"] (8.4), and a test of the JSON type on SQLite, DuckDB and BigQuery; SQLite reads true as 1. The object branch is FALSE. Before, 1 = ANY(ARRAY(SELECT jsonb_array_elements_text(...))) failed the query on PostgreSQL ("operator does not exist: integer = text"). Spark's ARRAY<STRING> reads 1 and "1" alike, and Spark fails with unsupported-dialect-feature (SPEC.md, "JSON lists", "Membership in a dyn value").
+  cel: '!(1 in tree.labels)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN tree->'labels' @> jsonb_build_array(1) WHEN 'object' THEN FALSE END)
+    mysql: |-
+      NOT (CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY(1), tree->'$.labels') WHEN 'OBJECT' THEN FALSE END)
+    sqlite: |-
+      NOT (CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value", type AS "$type" FROM json_each(json_extract(tree, '$.labels'))) WHERE "$type" IN ('integer', 'real') AND "$value" = 1) WHEN 'object' THEN FALSE END)
+    duckdb: |-
+      NOT (CASE json_type((tree->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM (SELECT value AS "$value" FROM json_each((tree->'labels'))) WHERE CASE WHEN json_type("$value") IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN ("$value"->>'$')::DOUBLE = 1 ELSE FALSE END) WHEN 'OBJECT' THEN FALSE END)
+    bigquery: |-
+      NOT (CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.labels'))) AS `$value` WHERE CASE WHEN JSON_TYPE(`$value`) = 'number' THEN CAST(JSON_VALUE(`$value`) AS FLOAT64) = 1 ELSE FALSE END) WHEN 'object' THEN FALSE END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 7]
